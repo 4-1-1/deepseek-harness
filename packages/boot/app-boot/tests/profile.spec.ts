@@ -209,6 +209,51 @@ describe('composeEntries', () => {
     // Default warn sink: skipped patches are silently dropped (boot repeats them).
     expect(composeEntries([[{ id: 'missing', config: {} }]])).toEqual([])
   })
+
+  it('replaces one bundle entry by id and expected plugin identity', () => {
+    const base = [{ insert: [{
+      id: 'agent-loop',
+      name: '@deepseek-ai/dsh-agent-loop',
+      inject: ['llm'],
+      config: { concurrency: 1 },
+    }] }]
+    const replacement = [{
+      id: 'agent-loop',
+      name: '@deepseek-ai/dsh-agent-loop',
+      replace: {
+        name: '@ezone/dsh-agent-opencode',
+        config: { runtime: 'opencode' },
+      },
+    }]
+
+    expect(composeEntries([base, replacement])).toEqual([{
+      id: 'agent-loop',
+      name: '@ezone/dsh-agent-opencode',
+      config: { runtime: 'opencode' },
+    }])
+    expect(composeEntries([base])).toEqual([{
+      id: 'agent-loop',
+      name: '@deepseek-ai/dsh-agent-loop',
+      inject: ['llm'],
+      config: { concurrency: 1 },
+    }])
+  })
+
+  it('fails loud when two replacement layers claim the same plugin identity', () => {
+    expect(() => composeEntries([
+      [{ insert: [{ id: 'agent-loop', name: '@deepseek-ai/dsh-agent-loop' }] }],
+      [{
+        id: 'agent-loop',
+        name: '@deepseek-ai/dsh-agent-loop',
+        replace: { name: '@ezone/dsh-agent-opencode' },
+      }],
+      [{
+        id: 'agent-loop',
+        name: '@deepseek-ai/dsh-agent-loop',
+        replace: { name: '@example/another-agent-loop' },
+      }],
+    ])).toThrow(/patch replace: name mismatch.*agent-loop/)
+  })
 })
 
 describe('healProfilesModuleFallback', () => {

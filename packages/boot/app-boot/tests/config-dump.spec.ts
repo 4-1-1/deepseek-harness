@@ -101,6 +101,34 @@ describe('renderConfigDump', () => {
     expect(dump).toContain('# == base.yml\n- id: a')
   })
 
+  it('renders an identity-checked replacement as one row patched by its layer', () => {
+    const dir = tmp()
+    const base = join(dir, 'base.yml')
+    writeFileSync(base, [
+      '- id: agent-loop',
+      '  name: old-agent-loop',
+      '  inject: [llm]',
+      '  config:',
+      '    concurrency: 1',
+      '',
+    ].join('\n'))
+    const dump = renderConfigDump(NAME, base, [{
+      label: 'replacement.yml',
+      patches: [{
+        id: 'agent-loop',
+        name: 'old-agent-loop',
+        replace: { name: 'opencode-agent-loop', config: { runtime: 'opencode' } },
+      }],
+    }], () => {})
+
+    expect(yaml.load(dump, { schema: entryListSchema })).toEqual([{
+      id: 'agent-loop',
+      name: 'opencode-agent-loop',
+      config: { runtime: 'opencode' },
+    }])
+    expect(dump).toContain('# == base.yml, patched by replacement.yml\n- id: agent-loop')
+  })
+
   it('composes all layers as one flattened patch list, exactly like boot()', () => {
     // boot() flattens every layer into ONE applyEntryPatches call, whose id
     // index sees inserted rows but NOT children introduced by a plain group

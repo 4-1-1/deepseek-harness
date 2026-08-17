@@ -24,7 +24,7 @@
 
 [`dsh-base`](../packages/bundle/base/README.md) 是每个 profile 的第一层：模型适配器、工具、持久化、沙箱与审批策略、设置、凭据、遥测。[`dsh-web-app`](../packages/bundle/web-app/README.md) 增加浏览器应用；[`dsh-headless`](../packages/bundle/headless/README.md) 增加一次性运行器，且完全不带服务器。
 
-各层按此顺序应用在空条目列表之上：先按 profile 列出的顺序应用每个组合包，然后是 profile 的 `cordis.patch.yml`，然后是 home 级的那份，最后是任意 `--patch` overlay。一条 patch 按 id 定位某个条目并替换其整个 config，或插入新条目。
+各层按此顺序应用在空条目列表之上：先按 profile 列出的顺序应用每个组合包，然后是 profile 的 `cordis.patch.yml`，然后是 home 级的那份，最后是任意 `--patch` overlay。一条 patch 可以按 id 定位某个条目并替换其整个 config、插入新条目，或在保留 id 的同时替换一整行。整行替换必须用旧插件的 `name` 校验身份；条目缺失或其他层已经替换该条目时会失败。
 
 要查看你的机器实际启动的配置树：
 
@@ -32,7 +32,18 @@
 dsh --profile web --dump-config
 ```
 
-它打印出的任何条目，都可以由你自己的 patch 替换。
+它打印出的任何条目，都可以由你自己的 patch 替换。例如：
+
+```yaml
+- id: agent-loop
+  name: '@deepseek-ai/dsh-agent-loop'
+  replace:
+    name: '@ezone/dsh-agent-opencode'
+    config:
+      runtime: opencode
+```
+
+`replace` mapping 是除 `id` 外完整的新条目；卸载其组合包会移除该层，并恢复下层的条目。
 
 组装机制见 [app-boot](../packages/boot/app-boot/README.md#profiles)；配置字段见生成的[配置目录](config-catalog.md)。
 

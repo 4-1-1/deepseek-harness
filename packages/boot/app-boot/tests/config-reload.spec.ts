@@ -337,6 +337,50 @@ describe('include refresh with overlay patches', () => {
       await ctx.fiber.dispose()
     }
   })
+
+  it('mounts a replacement plugin and restores the base plugin when the layer is removed', async () => {
+    const events: string[] = []
+    const state = globalThis as { __DSH_REPLACEMENT_EVENTS__?: string[] }
+    state.__DSH_REPLACEMENT_EVENTS__ = events
+    const dir = mkdtempSync(join(tmpdir(), 'dsh-config-replacement-'))
+    const lifecyclePlugin = (label: string): string => [
+      'export default (ctx) => {',
+      `  globalThis.__DSH_REPLACEMENT_EVENTS__.push('${label}:apply')`,
+      `  return () => globalThis.__DSH_REPLACEMENT_EVENTS__.push('${label}:dispose')`,
+      '}',
+      '',
+    ].join('\n')
+    writeFileSync(join(dir, 'base.mjs'), lifecyclePlugin('base'))
+    writeFileSync(join(dir, 'replacement.mjs'), lifecyclePlugin('replacement'))
+    writeFileSync(join(dir, 'base.yml'), '- id: agent-loop\n  name: ./base.mjs\n')
+    writeFileSync(join(dir, 'cordis.yml'), [
+      '- id: base',
+      "  name: 'cordis:include'",
+      '  config:',
+      '    path: ./base.yml',
+      '    patches:',
+      '      - id: agent-loop',
+      '        name: ./base.mjs',
+      '        replace:',
+      '          name: ./replacement.mjs',
+      '',
+    ].join('\n'))
+
+    const ctx = await boot(NAME, join(dir, 'cordis.yml'))
+    try {
+      const includeEntry = entryById(ctx, 'base')
+      expect(entryById(ctx, 'agent-loop').options.name).toBe('./replacement.mjs')
+      expect(events).toEqual(['replacement:apply'])
+
+      await includeEntry.update({ config: { path: './base.yml' } })
+      await ctx.loader.await()
+      expect(entryById(ctx, 'agent-loop').options.name).toBe('./base.mjs')
+      expect(events).toEqual(['replacement:apply', 'replacement:dispose', 'base:apply'])
+    } finally {
+      await ctx.fiber.dispose()
+      delete state.__DSH_REPLACEMENT_EVENTS__
+    }
+  })
 })
 
 describe('include patches layered over one base', () => {

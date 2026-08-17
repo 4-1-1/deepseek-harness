@@ -47,9 +47,11 @@ function retryableWriteError(error: unknown): boolean {
  * is never mutated and the result is always detached from it (even with no
  * patches): patching or mounting shared entry objects would bake earlier
  * values into the cached parse, so repeated application (config hot-reloads)
- * could never revert a removed or changed patch. Inserted entries are indexed
- * as they are added, so a later patch in the same list can target a row an
- * earlier patch inserted. A patch that matches nothing warns and is skipped.
+ * could never revert a removed or changed patch. Inserted and replaced entries
+ * are indexed as they are added, so a later patch in the same list can target
+ * the current row. Ordinary patches that match nothing warn and are skipped;
+ * replacements fail loud because a missing or changed plugin identity means
+ * the bundle is no longer replacing the tree it declared support for.
  * @param data - the parsed entry list (JSON-safe plain data).
  * @param patches - the patch list to apply, in order.
  * @param warn - sink for skipped-patch diagnostics (printf-style, `%C` = code).
@@ -72,10 +74,55 @@ export function applyEntryPatches(
       }
     }
   }
+  const removeFromMap = (entries: EntryOptions[]) => {
+    for (const entry of entries) {
+      if (entry.id && entryMap.get(entry.id) === entry) entryMap.delete(entry.id)
+      if (entry.group && Array.isArray(entry.config)) {
+        removeFromMap(entry.config)
+      }
+    }
+  }
   buildMap(data)
 
   for (const patch of patches) {
-    const { id, insert, name, ...overrides } = patch
+    const { id, insert, name, replace, ...overrides } = patch
+
+    if (replace !== undefined) {
+      if (insert !== undefined) {
+        throw new TypeError('patch replace: insert and replace are mutually exclusive')
+      }
+      if (!id || !name) {
+        throw new TypeError('patch replace: id and expected name are required')
+      }
+      if (typeof replace !== 'object' || replace === null || Array.isArray(replace)) {
+        throw new TypeError(`patch replace: replacement for ${JSON.stringify(id)} must be an entry mapping`)
+      }
+      if ('id' in replace) {
+        throw new TypeError(`patch replace: replacement for ${JSON.stringify(id)} must not declare id`)
+      }
+      if (typeof replace.name !== 'string' || replace.name.length === 0) {
+        throw new TypeError(`patch replace: replacement for ${JSON.stringify(id)} must declare name`)
+      }
+      if (Object.keys(overrides).length > 0) {
+        throw new TypeError(`patch replace: replacement for ${JSON.stringify(id)} must contain the complete entry`)
+      }
+
+      const target = entryMap.get(id)
+      if (!target) {
+        throw new Error(`patch replace: entry ${JSON.stringify(id)} not found`)
+      }
+      if (name !== target.name) {
+        throw new Error(
+          `patch replace: name mismatch for ${JSON.stringify(id)} (expected ${JSON.stringify(name)}, found ${JSON.stringify(target.name)})`,
+        )
+      }
+
+      removeFromMap([target])
+      for (const key of Object.keys(target)) Reflect.deleteProperty(target, key)
+      Object.assign(target, { id, ...structuredClone(replace) })
+      buildMap([target])
+      continue
+    }
 
     if (insert) {
       if (id) {
@@ -145,6 +192,12 @@ class ConfigFileError extends Error {
 export interface PatchOptions {
   id?: string
   insert?: EntryOptions[]
+  /**
+   * Complete replacement entry, preserving the target `id`. Requires `id`
+   * plus `name` as the expected current plugin identity and fails loud when
+   * either no longer matches.
+   */
+  replace?: Omit<EntryOptions, 'id'>
   name?: string
   config?: any
   group?: boolean | null
