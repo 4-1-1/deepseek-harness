@@ -21,9 +21,11 @@
  * see instead of rebuilding the whole subtree from a partial descriptor.
  */
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useId, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
-import type { CredentialView, IApiClient, SettingsNamespaceView, SettingsPathOpView } from '@deepseek-ai/dsh-api-remotes/client'
+import type {
+  CredentialView, DiscoveredModelView, IApiClient, SettingsNamespaceView, SettingsPathOpView,
+} from '@deepseek-ai/dsh-api-remotes/client'
 import {
   deletePath, getPath, hasPath, nodeAtPath, rehydrateSchema, setPath, validateDraft,
 } from '@deepseek-ai/dsh-client-schema-form'
@@ -37,8 +39,8 @@ import { deriveKeyRef, messageOf, protocolChoices } from './store.ts'
 import type { en } from './locales.ts'
 import styles from './ModelsSection.module.css'
 
-/** Per-adapter-family curated field sets (unknown namespaces get the hint alone). */
-type EditorLayout = 'deepseek' | 'pi-ai' | 'unknown'
+/** Per-adapter-family curated fields plus the primitive schema fallback. */
+type EditorLayout = 'deepseek' | 'pi-ai' | 'schema'
 
 /** The public DeepSeek endpoint shown as the deepseek base-URL placeholder. */
 const DEEPSEEK_PUBLIC_BASE_URL = 'https://api.deepseek.com'
@@ -125,7 +127,7 @@ export function pathOps(
 function layoutOf(ns: string): EditorLayout {
   if (ns === 'llm-deepseek') return 'deepseek'
   if (ns === 'llm-pi-ai') return 'pi-ai'
-  return 'unknown'
+  return 'schema'
 }
 
 /** The credential reference this profile resolves keys through. */
@@ -149,6 +151,10 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
   const [keyState, setKeyState] = useState<CredentialView | undefined>(undefined)
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<string | undefined>(undefined)
+  const [imageModelsBusy, setImageModelsBusy] = useState(false)
+  const [imageModelsFailure, setImageModelsFailure] = useState<string | undefined>(undefined)
+  const [imageModels, setImageModels] = useState<readonly DiscoveredModelView[]>([])
+  const imageModelsListId = useId()
   // A settings success advances both retry baselines immediately. Keeping the
   // derived fields in the draft prevents a pushed namespace refresh from
   // turning them into deletions when the following credential write is retried.
@@ -199,6 +205,10 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
     // both adapters would accept that non-empty string as a real value.
     const value = next === undefined || next.trim().length === 0 ? undefined : next
     setDraft(current => value === undefined ? deletePath(current, [key]) : setPath(current, [key], value))
+    if (key === 'baseURL' || key === 'api') {
+      setImageModels([])
+      setImageModelsFailure(undefined)
+    }
   }
 
   // The model list is validated by the same per-row checker for both families,
@@ -228,6 +238,25 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
     ...probeApi === undefined ? {} : { api: probeApi },
     ...keyValue.length === 0 ? {} : { apiKey: keyValue },
   }
+  const fetchImageModels = async (): Promise<void> => {
+    setImageModelsBusy(true)
+    setImageModelsFailure(undefined)
+    try {
+      const response = await api.llm.discoverModels(probe)
+      if (!response.result.ok) {
+        setImageModelsFailure(response.result.error.message)
+        return
+      }
+      const candidates = response.result.value.models.filter(model =>
+        model.inputModalities?.includes('image'))
+      setImageModels(candidates)
+      if (candidates.length === 0) setImageModelsFailure(t('fetchImageModelsEmpty'))
+    } catch (error) {
+      setImageModelsFailure(messageOf(error))
+    } finally {
+      setImageModelsBusy(false)
+    }
+  }
   /**
    * The write for this card, or a failure message. Every edit travels as
    * path ops against the STORED section: the draft comes from the redacted
@@ -255,7 +284,11 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
     }
     /* v8 ignore next -- apply is only reachable from the rendered card, which required a resolved node */
     if (props.credentialOnly !== true && node !== undefined && settingsPath.length === 0) {
-      const sectionError = validateDraft(node, next)
+      const resolvedDraft = layout === 'schema'
+        && typeof fallback === 'object' && fallback !== null && !Array.isArray(fallback)
+        ? { ...fallback as Record<string, unknown>, ...next }
+        : next
+      const sectionError = validateDraft(node, resolvedDraft)
       if (sectionError !== undefined) return sectionError
     }
     const materializesNativeProfile = layout === 'pi-ai'
@@ -314,6 +347,30 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
 
   const keyLocked = keyState?.writable === false
 
+  const credentialField = (placeholder: string): ReactNode => (
+    <div className={styles['field']}>
+      <span className={styles['fieldLabel']}>{t('keyInput')}</span>
+      <input
+        className={styles['input']}
+        type="password"
+        autoComplete="off"
+        value={keyDraft}
+        placeholder={placeholder}
+        aria-label={t('keyInput')}
+        aria-invalid={shownKeyFailure !== undefined}
+        required={props.credentialRequired === true}
+        autoFocus={props.autoFocusCredential === true}
+        disabled={disabled || keyLocked}
+        onChange={(event) => {
+          setKeyDraft(event.target.value)
+          setImageModels([])
+          setImageModelsFailure(undefined)
+        }}
+      />
+      {shownKeyFailure === undefined ? null : <p className={styles['error']}>{t(shownKeyFailure)}</p>}
+    </div>
+  )
+
   /**
    * The catalog beneath the user layer: what the composition entry pinned, or
    * else the schema default that `resolve` would supply. The effective value
@@ -359,23 +416,7 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
     }
     return (
       <>
-        <div className={styles['field']}>
-          <span className={styles['fieldLabel']}>{t('keyInput')}</span>
-          <input
-            className={styles['input']}
-            type="password"
-            autoComplete="off"
-            value={keyDraft}
-            placeholder={keyPlaceholder}
-            aria-label={t('keyInput')}
-            aria-invalid={shownKeyFailure !== undefined}
-            required={props.credentialRequired === true}
-            autoFocus={props.autoFocusCredential === true}
-            disabled={disabled || keyLocked}
-            onChange={(event) => { setKeyDraft(event.target.value) }}
-          />
-          {shownKeyFailure === undefined ? null : <p className={styles['error']}>{t(shownKeyFailure)}</p>}
-        </div>
+        {credentialField(keyPlaceholder)}
         {props.credentialOnly === true ? null : <details className={styles['customized']}>
           <summary className={styles['customizedSummary']}>{t('customized')}</summary>
           <div className={styles['customizedBody']}>
@@ -467,6 +508,115 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
     )
   }
 
+  const schemaFields = (): ReactNode => {
+    const fields = node.type === 'object'
+      ? Object.entries(node.dict as Record<string, typeof node> | undefined ?? {})
+      : []
+    const credential = fields.find(([key, field]) => key === 'apiKeyEnv' && field.meta.role === 'credential-ref')
+    const editable = fields.filter(([, field]) =>
+      field.meta.role !== 'credential-ref' && ['string', 'number', 'boolean'].includes(field.type))
+    const unsupported = fields.some(([, field]) =>
+      field.meta.role !== 'credential-ref' && !['string', 'number', 'boolean'].includes(field.type))
+    const placeholder = keyLocked
+      ? t('keyEnvLocked')
+      : keyState?.configured === true ? t('keyStored') : t('keyPlaceholder')
+    return (
+      <>
+        {credential === undefined ? null : credentialField(placeholder)}
+        <details className={styles['customized']} open>
+          <summary className={styles['customizedSummary']}>{t('customized')}</summary>
+          <div className={styles['customizedBody']}>
+            {editable.map(([key, field]) => {
+              const own = getPath(draft, [key])
+              const inherited = getPath(fallback, [key])
+              if (field.type === 'boolean') {
+                return (
+                  <label className={styles['field']} key={key}>
+                    <span className={styles['fieldLabel']}>{key}</span>
+                    <input
+                      type="checkbox"
+                      aria-label={key}
+                      checked={typeof own === 'boolean' ? own : Boolean(inherited)}
+                      disabled={disabled}
+                      onChange={(event) => {
+                        setDraft(current => setPath(current, [key], event.target.checked))
+                      }}
+                    />
+                  </label>
+                )
+              }
+              const inheritedPlaceholder = typeof inherited === 'string' || typeof inherited === 'number'
+                ? String(inherited)
+                : ''
+              if (field.type === 'string' && field.meta.role === 'image-model-ref') {
+                return (
+                  <div className={styles['field']} key={key}>
+                    <span className={styles['fieldLabel']}>{key}</span>
+                    <input
+                      className={styles['input']}
+                      type="text"
+                      list={imageModelsListId}
+                      aria-label={key}
+                      value={typeof own === 'string' ? own : ''}
+                      placeholder={inheritedPlaceholder}
+                      disabled={disabled}
+                      onChange={(event) => { setField(key, event.target.value) }}
+                    />
+                    <datalist id={imageModelsListId}>
+                      {imageModels.map(model => (
+                        <option key={model.id} value={model.id}>{model.name ?? model.id}</option>
+                      ))}
+                    </datalist>
+                    <button
+                      type="button"
+                      className={styles['addModelButton']}
+                      disabled={disabled || imageModelsBusy || keyFailure !== undefined}
+                      onClick={() => { void fetchImageModels() }}
+                    >
+                      {t(imageModelsBusy ? 'fetchingImageModels' : 'fetchImageModels')}
+                    </button>
+                    {imageModelsFailure === undefined
+                      ? null
+                      : <p className={styles['error']}>{imageModelsFailure}</p>}
+                  </div>
+                )
+              }
+              return (
+                <label className={styles['field']} key={key}>
+                  <span className={styles['fieldLabel']}>{key}</span>
+                  <input
+                    className={styles['input']}
+                    type={field.type === 'number' ? 'number' : 'text'}
+                    aria-label={key}
+                    value={field.type === 'number'
+                      ? typeof own === 'number' ? String(own) : ''
+                      : typeof own === 'string' ? own : ''}
+                    placeholder={inheritedPlaceholder}
+                    min={field.type === 'number' ? field.meta.min : undefined}
+                    max={field.type === 'number' ? field.meta.max : undefined}
+                    step={field.type === 'number' ? field.meta.step : undefined}
+                    disabled={disabled}
+                    onChange={(event) => {
+                      if (field.type === 'number') {
+                        const value = event.target.value
+                        setDraft(current => value === ''
+                          ? deletePath(current, [key])
+                          : setPath(current, [key], Number(value)))
+                      } else {
+                        setField(key, event.target.value)
+                      }
+                    }}
+                  />
+                </label>
+              )
+            })}
+            {unsupported ? <p className={styles['advancedHint']}>{`${t('advancedHint')} (${namespace.ns})`}</p> : null}
+          </div>
+        </details>
+      </>
+    )
+  }
+
   return (
     <div className={props.credentialOnly === true ? styles['addBlock'] : styles['editor']}>
       {props.hideTitle === true
@@ -479,9 +629,7 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
               : null}
           </div>
         )}
-      {layout === 'unknown'
-        ? <p className={styles['advancedHint']}>{`${t('advancedHint')} (${namespace.ns})`}</p>
-        : curatedFields(layout)}
+      {layout === 'schema' ? schemaFields() : curatedFields(layout)}
       {failure !== undefined ? <p className={styles['error']}>{failure}</p> : null}
       {props.credentialOnly === true || modelFailure === undefined
         ? null
@@ -493,8 +641,7 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
       <EditorFooter
         t={t}
         busy={busy}
-        submitDisabled={disabled || layout === 'unknown'
-          || (props.credentialOnly !== true && modelFailure !== undefined)
+        submitDisabled={disabled || (props.credentialOnly !== true && modelFailure !== undefined)
           || shownKeyFailure !== undefined
           || (props.credentialRequired === true && keyValue.length === 0)}
         submitLabel={props.submitLabel ?? 'apply'}
