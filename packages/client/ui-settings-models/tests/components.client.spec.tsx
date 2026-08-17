@@ -73,6 +73,14 @@ const DeepSeekConfig = Schema.object({
   ]),
 })
 
+const ExternalProviderConfig = Schema.object({
+  apiKeyEnv: Schema.string().role('credential-ref').default('EZONE_ACCESS_TOKEN'),
+  baseURL: Schema.string().required(),
+  imageModel: Schema.string().role('image-model-ref'),
+  requestTimeoutMs: Schema.number().step(1).min(1).default(120_000),
+  defaultContextWindow: Schema.number().step(1).min(1).default(128_000),
+})
+
 const DEFAULT_DEEPSEEK_MODELS = [
   {
     id: 'deepseek-v4-flash',
@@ -138,12 +146,14 @@ function scriptedFace(overrides: {
   update?: ReturnType<typeof vi.fn>
   replace?: ReturnType<typeof vi.fn>
   mutate?: ReturnType<typeof vi.fn>
+  discoverModels?: ReturnType<typeof vi.fn>
   set?: ReturnType<typeof vi.fn>
   unset?: ReturnType<typeof vi.fn>
 } = {}) {
   const update = overrides.update ?? vi.fn(() => Promise.resolve(ok(wireNamespaces()[2])))
   const replace = overrides.replace ?? vi.fn(() => Promise.resolve(ok(wireNamespaces()[2])))
   const mutate = overrides.mutate ?? vi.fn(() => Promise.resolve(ok(wireNamespaces()[2])))
+  const discoverModels = overrides.discoverModels ?? vi.fn(() => Promise.resolve(ok({ models: [] })))
   const set = overrides.set ?? vi.fn(() => Promise.resolve(ok({})))
   const unset = overrides.unset ?? vi.fn(() => Promise.resolve(ok({})))
   const face = {
@@ -159,6 +169,7 @@ function scriptedFace(overrides: {
         ],
       }))),
       models: vi.fn(() => Promise.resolve(ok({ groups: [], failures: [] }))),
+      discoverModels,
     },
     settings: {
       describe: vi.fn(() => Promise.resolve(ok({ writable: true, hasDocument: false, namespaces: wireNamespaces() }))),
@@ -338,6 +349,131 @@ describe('ModelsSection', () => {
       .toEqual([{ op: 'set', path: ['b'], value: 2 }, { op: 'set', path: ['d'], value: 3 }])
     expect(pathOps([], undefined, {})).toEqual([])
     expect(pathOps([], { a: 1 }, { a: 1 })).toEqual([])
+  })
+
+  it('edits a third-party provider schema on the native Models page and stores its credential write-only', async () => {
+    const namespace: SettingsNamespaceView = {
+      ns: 'llm-ezone-platform',
+      schema: JSON.parse(JSON.stringify(ExternalProviderConfig.toJSON())) as unknown,
+      value: {
+        apiKeyEnv: 'EZONE_ACCESS_TOKEN',
+        baseURL: 'https://bundle.example/devops',
+        requestTimeoutMs: 120_000,
+        defaultContextWindow: 128_000,
+      },
+      base: {
+        apiKeyEnv: 'EZONE_ACCESS_TOKEN',
+        baseURL: 'https://bundle.example/devops',
+        requestTimeoutMs: 120_000,
+        defaultContextWindow: 128_000,
+      },
+      user: {},
+      applies: 'live',
+      secrets: [],
+      revision: 4,
+    }
+    const mutate = vi.fn(() => Promise.resolve(ok({ ...namespace, revision: 5 })))
+    const set = vi.fn(() => Promise.resolve(ok({})))
+    const { face } = scriptedFace({ mutate, set })
+    const { ProviderEditor } = await import('../src/client/ProviderEditor.tsx')
+    render(<ProviderEditor
+      provider="ezone-platform"
+      displayName="EZone Platform"
+      namespace={namespace}
+      settingsPath={[]}
+      api={face as never}
+      t={t}
+      readOnly={false}
+      onClose={() => {}}
+    />)
+
+    const key = screen.getByLabelText<HTMLInputElement>(en.keyInput)
+    expect(key.type).toBe('password')
+    expect(screen.queryByLabelText('apiKeyEnv')).toBeNull()
+    fireEvent.change(key, { target: { value: '  replacement-token  ' } })
+    fireEvent.change(screen.getByLabelText('baseURL'), { target: { value: 'https://user.example/devops' } })
+    fireEvent.change(screen.getByLabelText('imageModel'), { target: { value: 'openai/vision' } })
+    fireEvent.change(screen.getByLabelText('requestTimeoutMs'), { target: { value: '45000' } })
+    fireEvent.click(screen.getByText(en.apply))
+
+    await waitFor(() => { expect(mutate).toHaveBeenCalledTimes(1) })
+    expect(mutate).toHaveBeenCalledWith({
+      ns: 'llm-ezone-platform',
+      ops: [
+        { op: 'set', path: ['baseURL'], value: 'https://user.example/devops' },
+        { op: 'set', path: ['imageModel'], value: 'openai/vision' },
+        { op: 'set', path: ['requestTimeoutMs'], value: 45_000 },
+      ],
+      expectedRevision: 4,
+    })
+    await waitFor(() => {
+      expect(set).toHaveBeenCalledWith({ ref: 'EZONE_ACCESS_TOKEN', value: 'replacement-token' })
+    })
+    expect(JSON.stringify(mutate.mock.calls)).not.toContain('replacement-token')
+  })
+
+  it('loads image-model choices from the current third-party draft and keeps manual entry available', async () => {
+    const namespace: SettingsNamespaceView = {
+      ns: 'llm-ezone-platform',
+      schema: JSON.parse(JSON.stringify(ExternalProviderConfig.toJSON())) as unknown,
+      value: {
+        apiKeyEnv: 'EZONE_ACCESS_TOKEN',
+        baseURL: 'https://bundle.example/devops',
+        requestTimeoutMs: 120_000,
+        defaultContextWindow: 128_000,
+      },
+      base: {
+        apiKeyEnv: 'EZONE_ACCESS_TOKEN',
+        baseURL: 'https://bundle.example/devops',
+        requestTimeoutMs: 120_000,
+        defaultContextWindow: 128_000,
+      },
+      user: {},
+      applies: 'live',
+      secrets: [],
+      revision: 4,
+    }
+    const discoverModels = vi.fn(() => Promise.resolve(ok({ models: [
+      { id: 'openai/text', name: 'Text', inputModalities: ['text'] },
+      { id: 'openai/vision-a', name: 'Vision A', inputModalities: ['text', 'image'] },
+      { id: 'openai/vision-b', name: 'Vision B', inputModalities: ['text', 'image'] },
+    ] })))
+    const { face } = scriptedFace({ discoverModels })
+    const { ProviderEditor } = await import('../src/client/ProviderEditor.tsx')
+    render(<ProviderEditor
+      provider="ezone-platform"
+      displayName="EZone Platform"
+      namespace={namespace}
+      settingsPath={[]}
+      api={face as never}
+      t={t}
+      readOnly={false}
+      onClose={() => {}}
+    />)
+
+    fireEvent.change(screen.getByLabelText(en.keyInput), { target: { value: '  draft-token  ' } })
+    fireEvent.change(screen.getByLabelText('baseURL'), { target: { value: 'https://draft.example/devops' } })
+    fireEvent.click(screen.getByRole('button', { name: en.fetchImageModels }))
+
+    await waitFor(() => {
+      expect(discoverModels).toHaveBeenCalledWith({
+        settingsNs: 'llm-ezone-platform',
+        provider: 'ezone-platform',
+        baseURL: 'https://draft.example/devops',
+        apiKey: 'draft-token',
+      })
+    })
+    const imageModel = screen.getByLabelText<HTMLInputElement>('imageModel')
+    expect(imageModel.tagName).toBe('INPUT')
+    expect(imageModel.getAttribute('list')).not.toBeNull()
+    const choices = [...document.querySelectorAll('datalist option')]
+      .map(option => ({ value: option.getAttribute('value'), label: option.textContent }))
+    expect(choices).toEqual([
+      { value: 'openai/vision-a', label: 'Vision A' },
+      { value: 'openai/vision-b', label: 'Vision B' },
+    ])
+    fireEvent.change(imageModel, { target: { value: 'manual/custom-vision' } })
+    expect(imageModel.value).toBe('manual/custom-vision')
   })
 
   it('stores a typed key write-only from the setup card without touching settings', async () => {
@@ -972,18 +1108,15 @@ describe('ModelsSection', () => {
     expect(set).toHaveBeenLastCalledWith({ ref: 'ANTHROPIC_API_KEY', value: 'sk-ant' })
   })
 
-  it('switches the add card target and degrades unknown or broken targets loudly', async () => {
+  it('switches the add card target, renders schema-backed targets, and degrades broken targets loudly', async () => {
     await mountSection()
     fireEvent.click(screen.getByText(en.add))
     const pick = await screen.findByLabelText<HTMLSelectElement>(en.provider)
     fireEvent.change(pick, { target: { value: 'broken' } })
     await screen.findByText(/unresolvable settings path/)
     fireEvent.change(pick, { target: { value: 'plain' } })
-    await waitFor(() => {
-      expect(screen.getAllByText(content => content.includes(en.advancedHint)).length).toBeGreaterThan(0)
-    })
-    // The hint-only card cannot apply anything, and offers no key field.
-    expect(screen.getByText<HTMLButtonElement>(en.apply).disabled).toBe(true)
+    await screen.findByLabelText('note')
+    expect(screen.getByText<HTMLButtonElement>(en.apply).disabled).toBe(false)
     expect(screen.queryAllByLabelText(en.keyInput)).toHaveLength(0)
   })
 

@@ -618,6 +618,8 @@ interface LlmDiscoveredModel {
   contextWindow?: number
   /** Maximum output tokens, when disclosed. */
   maxTokens?: number
+  /** Accepted request modalities when the endpoint exposes that capability. */
+  inputModalities?: readonly ModelModality[]
 }
 ```
 
