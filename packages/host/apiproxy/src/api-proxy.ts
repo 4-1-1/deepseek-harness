@@ -2106,6 +2106,16 @@ export function createApiProxy(ctx: Context, defaults: ApiProxyDefaults): ApiPro
       },
 
       async create(request) {
+        const initialText = request.payload.initialText
+        if (initialText !== undefined && (initialText.length === 0
+          || Buffer.byteLength(initialText, 'utf8') > 64 * 1024
+          || initialText.startsWith('/'))) {
+          return err(request, {
+            code: 'bad-request',
+            message: 'initialText must be literal text up to 64 KiB',
+            details: { issues: [] },
+          })
+        }
         const sessionId = request.payload.sessionId ?? `session-${randomUUID()}` as SessionId
         let workspace: Workspace | undefined
         if (request.payload.workspaceId !== undefined) {
@@ -2177,6 +2187,27 @@ export function createApiProxy(ctx: Context, defaults: ApiProxyDefaults): ApiPro
         // allowed and the row `session.list` serves for the same session.
         const created = ctx.agents.get(sessionId)
         const createdPreset = created === undefined ? undefined : resolveSessionPreset(created.session)
+        if (initialText !== undefined) {
+          if (created === undefined) {
+            return err(request, {
+              code: 'internal',
+              message: 'new session is unavailable for its initial prompt',
+              details: {},
+            })
+          }
+          try {
+            created.followup(createUserMessage({
+              content: [{ type: 'text', text: initialText }],
+              source: { kind: 'user', rpcId: request.rpcId },
+            }))
+          } catch {
+            return err(request, {
+              code: 'internal',
+              message: 'new session rejected its initial prompt',
+              details: {},
+            })
+          }
+        }
         return ok(request, { sessionId, ...createdPreset === undefined ? {} : { agentPreset: createdPreset } })
       },
 
