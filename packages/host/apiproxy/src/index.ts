@@ -23,6 +23,21 @@ import {
 } from './session-export.ts'
 
 export type * from './api/index.ts'
+export {
+  ApiMutationAdmissionService,
+  classifyApiOperation,
+  executeApiOperation,
+  withTrustedRemoteApiMutation,
+} from './mutation-admission.ts'
+export type {
+  ApiMutationAdmission,
+  ApiMutationAdmissionOwner,
+  ApiMutationGuard,
+  ApiMutationIntent,
+  ApiMutationOrigin,
+  ApiMutationOutcome,
+  ApiOperationKind,
+} from './mutation-admission.ts'
 export { RpcId } from './api/rpc.ts'
 export { toFetchHandler } from './fetch/handler.ts'
 export { AbstractApiClient, InProcessApiClient } from './fetch/client.ts'

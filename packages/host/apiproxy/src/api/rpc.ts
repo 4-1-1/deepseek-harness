@@ -80,6 +80,8 @@ export interface RpcErrorDetailsMap {
    * details name the endpoint asked, never the credential offered.
    */
   'model-discovery-failed': { settingsNs: string; baseURL?: string }
+  /** The optional Host admission authority rejected a user mutation before its handler ran. */
+  'mutation-denied': { operation: string }
   'title-invalid': { sessionId: SessionId }
   'fork-unavailable': { sessionId: SessionId }
   'subagent-parent-unavailable': { parentSessionId: SessionId }
@@ -184,4 +186,4 @@ export type RpcMessage = ClientRequest | ServerResponse | ServerRequest | Client
  * discipline as "HTTP status describes only the carrier"): the HTTP response
  * body of the POST carrying a client-response. Late/duplicate responses yield not-pending.
  */
-export type RpcReceipt = { accepted: true } | { accepted: false; reason: 'not-pending' | 'bad-response' }
+export type RpcReceipt = { accepted: true } | { accepted: false; reason: 'not-pending' | 'bad-response' | 'mutation-denied' }

@@ -1,0 +1,6 @@
+# Bilingual-pair consistency record (docs/i18n/README.md): the git blob hash of each
+# side as of the last confirmed-consistent state. Both languages carry equal authority;
+# after editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/architecture/2026-08-19-api-proxy-mutation-admission.md
+2026-08-19-api-proxy-mutation-admission.md: fb0fc3a34f2da82f5420166034545f5889426156
+2026-08-19-api-proxy-mutation-admission.zh.md: c107b2b5cd93b8823afe0ef0c68c03c21a4104cb
