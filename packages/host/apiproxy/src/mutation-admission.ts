@@ -198,6 +198,7 @@ const operationKinds = {
   'subagent.interrupt': 'user-mutation',
   'host.describe': 'read',
   'host.pickDirectory': 'user-mutation',
+  'host.saveSessionLog': 'user-mutation',
   'host.listDirectory': 'read',
   'host.createDirectory': 'user-mutation',
   'host.openPath': 'user-mutation',

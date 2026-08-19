@@ -13,6 +13,51 @@ afterEach(() => {
 })
 
 describe('SessionLogDownloadController', () => {
+  it('saves through the native directory flow without invoking the browser download manager', async () => {
+    const fetcher = vi.fn()
+    const save = vi.fn()
+    const saveToDirectory = vi.fn(async (_sessionId: SessionId, _signal: AbortSignal) =>
+      '/chosen/dsh-session-session-export-controller.zip')
+    const controller = new SessionLogDownloadController(fetcher, save, saveToDirectory)
+
+    await controller.download(SID)
+
+    expect(saveToDirectory).toHaveBeenCalledOnce()
+    expect(saveToDirectory.mock.calls[0]?.[0]).toBe(SID)
+    expect(saveToDirectory.mock.calls[0]?.[1]).toBeInstanceOf(AbortSignal)
+    expect(fetcher).not.toHaveBeenCalled()
+    expect(save).not.toHaveBeenCalled()
+    expect(controller.store.getSnapshot().bySession[SID]).toEqual({
+      open: true,
+      status: 'success',
+      error: null,
+      savedPath: '/chosen/dsh-session-session-export-controller.zip',
+    })
+  })
+
+  it('closes cleanly when the native directory chooser is cancelled', async () => {
+    const fetcher = vi.fn()
+    const save = vi.fn()
+    const controller = new SessionLogDownloadController(fetcher, save, async () => null)
+
+    await controller.download(SID)
+
+    expect(controller.store.getSnapshot().bySession[SID]).toBeUndefined()
+    expect(fetcher).not.toHaveBeenCalled()
+    expect(save).not.toHaveBeenCalled()
+  })
+
+  it('keeps the browser download fallback when native directory saving is unavailable', async () => {
+    const fetcher = vi.fn(async () => new Response('zip', { status: 200 }))
+    const save = vi.fn()
+    const controller = new SessionLogDownloadController(fetcher, save, async () => undefined)
+
+    await controller.download(SID)
+
+    expect(fetcher).toHaveBeenCalledOnce()
+    expect(save).toHaveBeenCalledOnce()
+  })
+
   it('downloads the host ZIP and publishes one shared success state', async () => {
     const fetcher = vi.fn(async () => new Response('zip', { status: 200 }))
     const save = vi.fn()

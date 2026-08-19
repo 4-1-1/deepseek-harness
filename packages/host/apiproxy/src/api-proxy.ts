@@ -46,6 +46,7 @@ import {
   flushLiveSessionLog,
   sessionLogExportDeps,
   sessionLogZipFilename,
+  saveSessionLogZip,
   streamSessionLogZip,
   type SessionLogExportReady,
   type SessionLogCompressionLevel,
@@ -2933,6 +2934,74 @@ export function createApiProxy(ctx: Context, defaults: ApiProxyDefaults): ApiPro
           return err(request, {
             code: 'internal',
             message: `directory picker failed: ${error instanceof Error ? error.message : String(error)}`,
+            details: {},
+          })
+        }
+      },
+
+      async saveSessionLog(request, signal) {
+        const capability = ctx.directoryPicker.capability()
+        if (capability.kind !== 'native') {
+          return err(request, {
+            code: 'directory-picker-unavailable',
+            message: `host.saveSessionLog needs the native capability; the composed picker serves "${capability.kind}"`,
+            details: { capability: capability.kind },
+          })
+        }
+        let directory: string | null
+        try {
+          directory = await capability.pick(signal)
+        } catch (error: unknown) {
+          if (signal.aborted) {
+            return err(request, {
+              code: 'cancelled',
+              message: 'directory picker was aborted',
+              details: {},
+            })
+          }
+          return err(request, {
+            code: 'internal',
+            message: `directory picker failed: ${error instanceof Error ? error.message : String(error)}`,
+            details: {},
+          })
+        }
+        if (directory === null) return ok(request, { path: null })
+
+        const response = await api.downloads.sessionLog(request.payload, signal)
+        if (!response.ok) {
+          await response.body?.cancel().catch(() => {})
+          if (response.status === 404) {
+            return err(request, {
+              code: 'session-not-found',
+              message: `session "${request.payload.sessionId}" not found`,
+              details: { sessionId: request.payload.sessionId },
+            })
+          }
+          return err(request, {
+            code: 'internal',
+            message: `session log export could not be prepared (HTTP ${String(response.status)})`,
+            details: {},
+          })
+        }
+        try {
+          const path = await saveSessionLogZip(
+            response,
+            directory,
+            request.payload.sessionId,
+            signal,
+          )
+          return ok(request, { path })
+        } catch (error: unknown) {
+          if (signal.aborted) {
+            return err(request, {
+              code: 'cancelled',
+              message: 'session log export was aborted',
+              details: {},
+            })
+          }
+          return err(request, {
+            code: 'internal',
+            message: `session log export could not be saved: ${error instanceof Error ? error.message : String(error)}`,
             details: {},
           })
         }

@@ -31,6 +31,7 @@ const USER_MUTATIONS = [
   'subagent.prompt',
   'subagent.interrupt',
   'host.pickDirectory',
+  'host.saveSessionLog',
   'host.createDirectory',
   'host.openPath',
   'workspace.create',

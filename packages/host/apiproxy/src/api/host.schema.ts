@@ -6,6 +6,7 @@ import { z } from 'zod'
 import type { DirectoryEntry } from './host.ts'
 import type { RequestPayload, ResponseValue } from './rpc-map.ts'
 import type { Wire } from './rpc.schema.ts'
+import { sessionIdSchema } from './sessions.schema.ts'
 
 /** host.describe request payload (empty object literal). */
 export const hostDescribeRequestSchema = z.object({}) satisfies z.ZodType<Wire<RequestPayload<'host.describe'>>>
@@ -27,6 +28,17 @@ export const hostPickDirectoryRequestSchema = z.object({}) satisfies z.ZodType<W
 export const hostPickDirectoryValueSchema = z.object({
   path: z.string().nullable(),
 }) satisfies z.ZodType<Wire<ResponseValue<'host.pickDirectory'>>>
+
+/** host.saveSessionLog request payload. */
+export const hostSaveSessionLogRequestSchema = z.object({
+  sessionId: sessionIdSchema,
+  includeDescendants: z.boolean().optional(),
+}) satisfies z.ZodType<Wire<RequestPayload<'host.saveSessionLog'>>>
+
+/** host.saveSessionLog response; null means the user cancelled the chooser. */
+export const hostSaveSessionLogValueSchema = z.object({
+  path: z.string().nullable(),
+}) satisfies z.ZodType<Wire<ResponseValue<'host.saveSessionLog'>>>
 
 /** Directory row shared by listing entries and breadcrumb crumbs. */
 export const directoryEntrySchema = z.object({

@@ -10,6 +10,8 @@ export interface SessionLogDownloadEntry {
   readonly open: boolean
   readonly status: SessionLogDownloadStatus
   readonly error: string | null
+  /** Absolute Host path when the native directory flow saved the archive. */
+  readonly savedPath?: string
 }
 
 /** Download states keyed by the Session whose Header owns the dialog. */
@@ -19,6 +21,8 @@ export interface SessionLogDownloadState {
 
 type Fetch = (input: string | URL, init?: RequestInit) => Promise<Response>
 type Save = (url: string, filename: string) => void
+/** string = native save completed; null = chooser cancelled; undefined = use browser download. */
+type SaveToDirectory = (sessionId: SessionId, signal: AbortSignal) => Promise<string | null | undefined>
 
 const INITIAL: SessionLogDownloadState = { bySession: {} }
 
@@ -68,6 +72,7 @@ export class SessionLogDownloadController {
   constructor(
     private readonly fetcher: Fetch = (input, init) => fetch(input, init),
     private readonly save: Save = downloadUrl,
+    private readonly saveToDirectory?: SaveToDirectory,
   ) {}
 
   /**
@@ -111,6 +116,19 @@ export class SessionLogDownloadController {
   private async run(sessionId: SessionId, signal: AbortSignal): Promise<void> {
     this.publish(sessionId, { open: true, status: 'downloading', error: null })
     try {
+      const savedPath = this.saveToDirectory === undefined
+        ? undefined
+        : await this.saveToDirectory(sessionId, signal)
+      if (savedPath === null) {
+        this.clear(sessionId)
+        return
+      }
+      if (savedPath !== undefined) {
+        const open = this.store.getSnapshot().bySession[String(sessionId)]?.open ?? true
+        this.publish(sessionId, { open, status: 'success', error: null, savedPath })
+        return
+      }
+      signal.throwIfAborted()
       const url = new URL('/api/session.export', hostBase())
       url.searchParams.set('sessionId', sessionId)
       url.searchParams.set('includeDescendants', 'true')
@@ -132,6 +150,13 @@ export class SessionLogDownloadController {
   private publish(sessionId: SessionId, entry: SessionLogDownloadEntry): void {
     this.store.update((state) => {
       state.bySession = { ...state.bySession, [String(sessionId)]: entry }
+    })
+  }
+
+  private clear(sessionId: SessionId): void {
+    this.store.update((state) => {
+      const { [String(sessionId)]: _removed, ...remaining } = state.bySession
+      state.bySession = remaining
     })
   }
 }
