@@ -19,7 +19,7 @@ import {
   PermissionRow, type PermissionRowInjected,
 } from '../src/client/PermissionRow.tsx'
 import { apply, inject } from '../src/client/index.ts'
-import { accessEn } from '../src/client/locales.ts'
+import { accessEn, accessZh } from '../src/client/locales.ts'
 
 const sid = (k: string): SessionId => k as SessionId
 
@@ -32,11 +32,11 @@ const SELECT: PermissionSelect = {
   currentValue: 'workspace-write',
 }
 
-async function bench() {
+async function bench(activeLocale: 'en' | 'zh' = 'en') {
   const ctx = new Context()
   await ctx.plugin(SlotRegistry)
   const locale = new LocaleRuntime(ctx)
-  locale.setLocale('en')
+  locale.setLocale(activeLocale)
   ctx.provide('locale', locale)
   // The plugin injects `remote`; forwarded events reach it through the same
   // `$dispatch` handoff the connection sink makes.
@@ -97,6 +97,20 @@ async function bench() {
 }
 
 describe('ui-permission browser plugin', () => {
+  it('localizes the shipped presets in the current-session picker', async () => {
+    const b = await bench('zh')
+    const c = b.decoration()!
+    const projection = { sessionId: sid('zh') }
+    b.values.set(sid('zh'), SELECT)
+    const options = await c.ui.options(projection, new AbortController().signal)
+    expect(options.map(option => option.label)).toEqual(['只读', '工作区写入', '完全访问'])
+    expect(options.at(-1)?.confirmation).toMatchObject({
+      title: '确认启用完全访问？',
+      description: accessZh['confirm.description'],
+      confirmLabel: '启用完全访问',
+    })
+  })
+
   it('hangs the /permission popup decoration on the host command', async () => {
     const b = await bench()
     const c = b.decoration()!
