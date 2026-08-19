@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import type { ReactNode } from 'react'
 import type {
-  SidebarFooterActionOwnerProps, SidebarRootComponentProps, SidebarSectionOwnerProps,
+  SidebarBrandOwnerProps, SidebarFooterActionOwnerProps, SidebarRootComponentProps, SidebarSectionOwnerProps,
   SidebarSettingsOwnerProps,
 } from '../src/client/contract/slots.ts'
 import { SidebarRoot } from '../src/client/SidebarRoot.tsx'
@@ -21,12 +22,17 @@ afterEach(() => {
 // props share; stub them as never-called functions.
 const neverHook = (() => { throw new Error('shell must not read global hooks') }) as never
 
-function mountShell({ collapsed = false, width = 300 }: { collapsed?: boolean; width?: number } = {}) {
+function mountShell({ collapsed = false, width = 300, brand }: {
+  collapsed?: boolean
+  width?: number
+  brand?: string
+} = {}) {
   const startSession = vi.fn()
   const toggleSidebar = vi.fn()
   let regionOwner: SidebarSectionOwnerProps | undefined
   let settingsOwner: SidebarSettingsOwnerProps | undefined
   let footerActionOwner: SidebarFooterActionOwnerProps | undefined
+  const brandOwners: SidebarBrandOwnerProps[] = []
   let current = { collapsed, width }
   const root = () => (
     <SidebarRoot
@@ -35,8 +41,13 @@ function mountShell({ collapsed = false, width = 300 }: { collapsed?: boolean; w
       startSession={startSession} toggleSidebar={toggleSidebar} t={t}
       renderSlot={((
         key: string,
-        owner: SidebarFooterActionOwnerProps | SidebarSectionOwnerProps | SidebarSettingsOwnerProps,
+        owner: SidebarBrandOwnerProps | SidebarFooterActionOwnerProps | SidebarSectionOwnerProps | SidebarSettingsOwnerProps,
+        options?: { fallback?: ReactNode },
       ) => {
+        if (key === 'sidebar.brand') {
+          brandOwners.push(owner as SidebarBrandOwnerProps)
+          return brand === undefined ? options?.fallback : <span>{brand}</span>
+        }
         if (key === 'sidebar.settings') {
           settingsOwner = owner
           return <div data-testid="settings-seat" data-wide={owner.wide} />
@@ -66,6 +77,7 @@ function mountShell({ collapsed = false, width = 300 }: { collapsed?: boolean; w
       if (footerActionOwner === undefined) throw new Error('footer action owner not rendered')
       return footerActionOwner
     },
+    brandOwners,
     rerender(next: Partial<typeof current>) {
       current = { ...current, ...next }
       view.rerender(root())
@@ -83,6 +95,18 @@ describe('SidebarRoot shell', () => {
     expect(b.startSession).toHaveBeenCalledTimes(2)
     fireEvent.click(screen.getByRole('button', { name: 'Collapse sidebar' }))
     expect(b.toggleSidebar).toHaveBeenCalledOnce()
+  })
+
+  it('lets one product brand occupy the wide and rail marks without taking navigation', () => {
+    const wide = mountShell({ brand: 'Acme Platform' })
+    expect(screen.getByText('Acme Platform')).toBeTruthy()
+    expect(wide.brandOwners).toEqual([{ placement: 'sidebar-wide', size: 24 }])
+    fireEvent.click(screen.getAllByRole('button', { name: 'New session' })[0]!)
+    expect(wide.startSession).toHaveBeenCalledOnce()
+
+    cleanup()
+    const rail = mountShell({ collapsed: true, brand: 'Acme Platform' })
+    expect(rail.brandOwners).toEqual([{ placement: 'sidebar-rail', size: 24 }])
   })
 
   it('hands the region its wide flag and clamps expandSidebar to the collapsed state', () => {

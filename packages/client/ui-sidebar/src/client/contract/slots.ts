@@ -16,6 +16,12 @@ import type { WorkspaceId } from '@deepseek-ai/dsh-client-runtime/client'
 declare module '@deepseek-ai/dsh-client-ui-slots' {
   interface SlotMap {
     /**
+     * Product branding inside the existing New Session shortcut. The shell
+     * retains the button, navigation behavior, and layout; an occupant owns
+     * only the visible mark for the requested sidebar placement.
+     */
+    'sidebar.brand': { kind: 'single'; scope: 'root'; owner: SidebarBrandOwnerProps }
+    /**
      * The workspace/session browsing region: section header, search, the
      * grouped/flat session list, and every workspace dialog. Declared by this
      * package's 'sidebar' entry (declaring is claiming); ui-workspace
@@ -62,6 +68,14 @@ export interface SidebarFooterActionOwnerProps {
   wide: boolean
 }
 
+/** Owner share for the product mark rendered by the sidebar shell. */
+export interface SidebarBrandOwnerProps {
+  /** Expanded wordmark or collapsed rail placement. */
+  placement: 'sidebar-wide' | 'sidebar-rail'
+  /** Maximum mark height in CSS pixels. */
+  size: number
+}
+
 /**
  * Registrant-private injected share (arrives via the register inject
  * factory). The shell keeps only its own controls: starting a Session from
@@ -85,5 +99,5 @@ export type SidebarRootInjected = {
  */
 export type SidebarRootComponentProps =
   PropsRuntime<'sidebar'>
-  & PropsRenderSlots<'sidebar.workspaces' | 'sidebar.settings' | 'sidebar.footer.action'>
+  & PropsRenderSlots<'sidebar.brand' | 'sidebar.workspaces' | 'sidebar.settings' | 'sidebar.footer.action'>
   & SidebarRootInjected & PropsLocale<'sidebar'>

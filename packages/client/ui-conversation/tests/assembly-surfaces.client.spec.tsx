@@ -72,6 +72,7 @@ async function bench(opts?: { blank?: boolean }) {
   })
   await runtime.root.declare(LAYOUT_CHILDREN, AppRoot)
   await runtime.mount({ inject: [...inject], apply })
+  expect(runtime.slots.spec('conversation.hero.brand')).toEqual({ kind: 'single', scope: 'root' })
   return runtime
 }
 

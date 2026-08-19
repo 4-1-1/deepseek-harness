@@ -104,6 +104,8 @@ export interface HeroShellProps {
   t: HeroTranslate
   /** Overlay content after the stack (modals). */
   children?: ReactNode
+  /** Render function for the product-brand child slot. */
+  renderSlot: ConversationSlotProps['renderSlot']
 }
 
 /**
@@ -112,16 +114,22 @@ export interface HeroShellProps {
  * @param props - see {@link HeroShellProps}.
  * @returns the centered hero element tree.
  */
-export function HeroShell({ t, children }: HeroShellProps) {
+export function HeroShell({ t, children, renderSlot }: HeroShellProps) {
   return (
     <div className={css.root}>
       <div className={css.stack}>
         <div className={css.headline}>
           {/* figma 34:10412: fish 34×25 leading the headline, gap 10. */}
-          <span className={css.fishHitbox}>
-            <FishLogo size={34} className={css.fish} />
-          </span>
-          <span className={css.headlineText}>{t('hero.headline')}</span>
+          {renderSlot('conversation.hero.brand', { placement: 'conversation-hero', size: 34 }, {
+            fallback: (
+              <>
+                <span className={css.fishHitbox}>
+                  <FishLogo size={34} className={css.fish} />
+                </span>
+                <span className={css.headlineText}>{t('hero.headline')}</span>
+              </>
+            ),
+          })}
           <span className={css.previewBadge}>{t('hero.preview')}</span>
         </div>
         <div className={css.body}>

@@ -259,8 +259,23 @@ function mount(
 
 describe('Hero chrome', () => {
   it('renders the English preview badge through the hero locale seat', () => {
-    const view = render(<HeroShell t={makeTranslate(en, commonEn)} />)
+    const view = render(<HeroShell
+      t={makeTranslate(en, commonEn)}
+      renderSlot={((_key, _owner, options) => options?.fallback) as never}
+    />)
     expect(view.getByText('Into the Unknown')).toBeTruthy()
+    expect(view.getByText('Preview')).toBeTruthy()
+  })
+
+  it('lets a product replace only the hero brand while retaining shell chrome', () => {
+    const view = render(<HeroShell
+      t={makeTranslate(en, commonEn)}
+      renderSlot={((_key, owner) => (
+        <span data-placement={(owner as { placement: string }).placement}>Acme Platform</span>
+      )) as never}
+    />)
+    expect(view.getByText('Acme Platform').getAttribute('data-placement')).toBe('conversation-hero')
+    expect(view.queryByText('Into the Unknown')).toBeNull()
     expect(view.getByText('Preview')).toBeTruthy()
   })
 })
