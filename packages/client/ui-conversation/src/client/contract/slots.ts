@@ -586,6 +586,7 @@ export type ConversationSlotProps =
     | 'conversation.input.overlay'
     | 'conversation.input.dock' | 'conversation.composer.dock'
     | 'conversation.input.left' | 'conversation.input.right'
+    | 'conversation.hero.brand'
     | 'conversation.hero.workspace'
     | 'conversation.hero.agentPreset'
   >

@@ -263,7 +263,9 @@ describe('Hero chrome', () => {
   it('renders the English preview badge through the hero locale seat', () => {
     const view = render(<HeroShell
       t={makeTranslate(en, commonEn)}
-      renderSlot={((_key, _owner, options) => options?.fallback) as never}
+      renderSlot={((_key: string, _owner: object, options?: { fallback?: ReactNode }) => (
+        options?.fallback
+      )) as never}
     />)
     expect(view.getByText('Into the Unknown')).toBeTruthy()
     expect(view.getByText('Preview')).toBeTruthy()
@@ -272,7 +274,7 @@ describe('Hero chrome', () => {
   it('lets a product replace only the hero brand while retaining shell chrome', () => {
     const view = render(<HeroShell
       t={makeTranslate(en, commonEn)}
-      renderSlot={((_key, owner) => (
+      renderSlot={((_key: string, owner: object) => (
         <span data-placement={(owner as { placement: string }).placement}>Acme Platform</span>
       )) as never}
     />)

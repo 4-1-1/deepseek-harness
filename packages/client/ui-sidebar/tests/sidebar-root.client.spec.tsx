@@ -49,15 +49,18 @@ function mountShell({ collapsed = false, width = 300, brand }: {
           return brand === undefined ? options?.fallback : <span>{brand}</span>
         }
         if (key === 'sidebar.settings') {
-          settingsOwner = owner
-          return <div data-testid="settings-seat" data-wide={owner.wide} />
+          const settings = owner as SidebarSettingsOwnerProps
+          settingsOwner = settings
+          return <div data-testid="settings-seat" data-wide={settings.wide} />
         }
         if (key === 'sidebar.footer.action') {
-          footerActionOwner = owner
-          return <div data-testid="footer-action-seat" data-wide={owner.wide} />
+          const action = owner as SidebarFooterActionOwnerProps
+          footerActionOwner = action
+          return <div data-testid="footer-action-seat" data-wide={action.wide} />
         }
-        regionOwner = owner as SidebarSectionOwnerProps
-        return <div data-testid="region" data-wide={owner.wide} />
+        const region = owner as SidebarSectionOwnerProps
+        regionOwner = region
+        return <div data-testid="region" data-wide={region.wide} />
       }) as SidebarRootComponentProps['renderSlot']}
     />
   )
