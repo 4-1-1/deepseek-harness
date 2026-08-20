@@ -68,6 +68,7 @@ interface BenchOptions {
   running?: boolean
   subagent?: Exclude<ConversationSnapshot['subagent'], null>
   disabled?: boolean
+  blocked?: InputBarProps['blocked']
   inert?: boolean
   workspacePickerOpen?: boolean
   onRequestWorkspace?: () => void
@@ -182,6 +183,7 @@ function bench(over?: BenchOptions) {
     renderSlot,
     variant: over?.variant ?? 'composer',
     ...(over?.inert === true ? { disabled: true } : {}),
+    ...(over?.blocked !== undefined ? { blocked: over.blocked } : {}),
     ...(over?.workspacePickerOpen !== undefined ? { workspacePickerOpen: over.workspacePickerOpen } : {}),
     ...(over?.onRequestWorkspace !== undefined ? { onRequestWorkspace: over.onRequestWorkspace } : {}),
     ...(over?.placeholder !== undefined ? { placeholder: over.placeholder } : {}),
@@ -664,6 +666,37 @@ describe('running and lock semantics', () => {
     expect(sink).toHaveBeenCalledWith('后续消息', [], 'queue')
     fireEvent.click(interruptButton!)
     expect(stop).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps the running composer mounted while a remote block locks input and both Stop seats', () => {
+    const remoteBlock = { reason: '手机端正在控制此任务', lockStop: true } as InputBarProps['blocked']
+    const primary = bench({ running: true, draft: '本地草稿', blocked: remoteBlock })
+    expect(primary.textarea.value).toBe('本地草稿')
+    expect(primary.textarea.disabled).toBe(true)
+    expect(primary.button.getAttribute('aria-label')).toBe('停止生成')
+    expect(primary.button.disabled).toBe(true)
+    fireEvent.click(primary.button)
+    expect(primary.stop).not.toHaveBeenCalled()
+
+    const child = bench({
+      running: true,
+      draft: '子任务草稿',
+      blocked: remoteBlock,
+      subagent: {
+        address: {
+          parentSessionId: 'parent' as SessionId,
+          childSessionId: SID,
+          mode: 'continuable',
+        },
+        parentAvailable: true,
+      },
+    })
+    expect(child.textarea.value).toBe('子任务草稿')
+    expect(child.textarea.disabled).toBe(true)
+    expect(child.button.disabled).toBe(true)
+    expect(child.interruptButton?.disabled).toBe(true)
+    fireEvent.click(child.interruptButton!)
+    expect(child.stop).not.toHaveBeenCalled()
   })
 
   it('parent-offline running continuable locks Send but keeps independent Stop usable', () => {

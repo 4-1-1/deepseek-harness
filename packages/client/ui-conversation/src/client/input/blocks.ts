@@ -22,6 +22,10 @@ export interface ComposerBlock {
    * that raised the block.
    */
   readonly reason: string
+  /** Also disable every Stop control while the current turn keeps running. */
+  readonly lockStop?: boolean
+  /** Disable approval, question, and plan-review responses without hiding them. */
+  readonly lockInteractions?: boolean
 }
 
 /** The registry face other plugins reach through `ctx.conversation.blocks`. */
@@ -33,6 +37,14 @@ export interface ComposerBlocks {
    * @param block - the block to raise, or undefined to clear it.
    */
   set(sessionId: SessionId, block: ComposerBlock | undefined): void
+  /**
+   * Overlay a lifecycle-owned block without replacing the block maintained by
+   * another plugin. Releasing it reveals the latest underlying block.
+   * @param sessionId - the session whose composer is affected.
+   * @param block - the temporary block to hold.
+   * @returns An idempotent release function.
+   */
+  hold(sessionId: SessionId, block: ComposerBlock): () => void
   /**
    * The store the composer subscribes to for one session. Created on first
    * read from either side, so a blocker may raise a block before the session's
@@ -52,13 +64,32 @@ export interface ComposerBlocks {
 /** The per-session composer-block registry (one instance per plugin fiber). */
 export class ComposerBlockRegistry implements ComposerBlocks {
   private readonly stores = new Map<SessionId, SnapshotStore<ComposerBlock | undefined>>()
+  private readonly base = new Map<SessionId, ComposerBlock>()
+  private readonly held = new Map<SessionId, Map<symbol, ComposerBlock>>()
 
   /** @inheritdoc */
   set(sessionId: SessionId, block: ComposerBlock | undefined): void {
-    const store = this.storeFor(sessionId)
-    const current = store.getSnapshot()
-    if (current?.reason === block?.reason) return
-    store.set(block)
+    if (block === undefined) this.base.delete(sessionId)
+    else this.base.set(sessionId, block)
+    this.project(sessionId)
+  }
+
+  /** @inheritdoc */
+  hold(sessionId: SessionId, block: ComposerBlock): () => void {
+    const token = Symbol('composer block')
+    const entries = this.held.get(sessionId) ?? new Map<symbol, ComposerBlock>()
+    if (!this.held.has(sessionId)) this.held.set(sessionId, entries)
+    entries.set(token, block)
+    this.project(sessionId)
+    let active = true
+    return () => {
+      if (!active) return
+      active = false
+      if (this.held.get(sessionId) !== entries) return
+      entries.delete(token)
+      if (entries.size === 0) this.held.delete(sessionId)
+      this.project(sessionId)
+    }
   }
 
   /** @inheritdoc */
@@ -73,5 +104,27 @@ export class ComposerBlockRegistry implements ComposerBlocks {
   /** @inheritdoc */
   forget(sessionId: SessionId): void {
     this.stores.delete(sessionId)
+    this.base.delete(sessionId)
+    this.held.delete(sessionId)
+  }
+
+  private project(sessionId: SessionId): void {
+    const held = [...(this.held.get(sessionId)?.values() ?? [])]
+    const base = this.base.get(sessionId)
+    const selected = held.at(-1) ?? base
+    const candidates = [...(base === undefined ? [] : [base]), ...held]
+    const next = selected === undefined
+      ? undefined
+      : {
+        reason: selected.reason,
+        ...(candidates.some(block => block.lockStop === true) ? { lockStop: true } : {}),
+        ...(candidates.some(block => block.lockInteractions === true) ? { lockInteractions: true } : {}),
+      }
+    const store = this.storeFor(sessionId)
+    const current = store.getSnapshot()
+    if (current?.reason === next?.reason
+      && current?.lockStop === next?.lockStop
+      && current?.lockInteractions === next?.lockInteractions) return
+    store.set(next)
   }
 }

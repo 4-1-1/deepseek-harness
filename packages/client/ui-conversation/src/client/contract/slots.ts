@@ -479,7 +479,7 @@ export interface ComposerBarOwnerProps {
    * clears by choosing a model, so locking that seat too would leave the
    * composer telling them to do the one thing it prevents.
    */
-  blocked?: { readonly reason: string }
+  blocked?: ComposerBlock
   /**
    * Inert no-workspace state: the bar locks message actions while preserving
    * its normal DOM so the Workspace pick transitions in place.
@@ -572,6 +572,8 @@ export interface ComposerChainProps {
   interactions: readonly PendingInteraction[]
   /** Current conversation facts for feature-owned takeover selectors. */
   session: ConversationSnapshot | undefined
+  /** Optional product lock; takeover panels stay visible and disable only response mutations. */
+  blocked?: ComposerBlock
 }
 
 /**

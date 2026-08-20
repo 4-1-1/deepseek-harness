@@ -63,12 +63,16 @@ export function QuestionComposer(props: QuestionComposerProps) {
   // select/render dispatch — per-dispatch minting would churn memo identity).
   const question = useMemo(() => new PendingQuestion(props.matched), [props.matched])
   const review = useMemo(() => planReviewOf(question.questions), [question])
+  const locked = props.blocked?.lockInteractions === true
   return review === undefined
-    ? <QuestionFlow key={question.key} pending={question} t={props.t} />
-    : <PlanReviewPanel key={question.key} pending={question} review={review} t={props.t} />
+    ? <QuestionFlow key={question.key} pending={question} t={props.t} locked={locked} />
+    : <PlanReviewPanel key={question.key} pending={question} review={review} t={props.t} locked={locked} />
 }
 
-function QuestionFlow({ pending, t }: { pending: PendingQuestion } & Pick<QuestionComposerProps, 't'>) {
+function QuestionFlow({ pending, t, locked }: {
+  pending: PendingQuestion
+  locked: boolean
+} & Pick<QuestionComposerProps, 't'>) {
   const questions = pending.questions
   const [index, setIndex] = useState(0)
   const [drafts, setDrafts] = useState<DraftAnswer[]>(() => questions.map(() => ({
@@ -224,7 +228,7 @@ function QuestionFlow({ pending, t }: { pending: PendingQuestion } & Pick<Questi
             <button
               type="button" className={css.iconButton} aria-label={t('nav.cancel')}
               title={t('nav.cancel')}
-              disabled={busy !== null} onClick={cancelFlow}
+              disabled={busy !== null || locked} onClick={cancelFlow}
             >
               <IconCloseOutline16 />
             </button>
@@ -248,7 +252,7 @@ function QuestionFlow({ pending, t }: { pending: PendingQuestion } & Pick<Questi
                       role={question.multiSelect === true ? 'checkbox' : 'radio'}
                       aria-checked={selected}
                       aria-label={display.label}
-                      disabled={busy !== null}
+                      disabled={busy !== null || locked}
                       onClick={() => { choose(option.label) }}
                       onKeyDown={(event) => {
                         if (event.key !== 'Enter' || !drafts.every(completed)) return
@@ -299,7 +303,7 @@ function QuestionFlow({ pending, t }: { pending: PendingQuestion } & Pick<Questi
                         type="text"
                         className={css.customInput}
                         value={draft.custom}
-                        disabled={busy !== null}
+                        disabled={busy !== null || locked}
                         placeholder={t('custom.placeholder')}
                         onChange={draftCustom}
                         onKeyDown={continueFromCustom}
@@ -311,7 +315,7 @@ function QuestionFlow({ pending, t }: { pending: PendingQuestion } & Pick<Questi
                       autoFocus={!focusedQuestions.current.has(index)}
                       className={css.customTextarea}
                       value={draft.custom}
-                      disabled={busy !== null}
+                      disabled={busy !== null || locked}
                       rows={2}
                       placeholder={t('custom.placeholder')}
                       onFocus={() => { focusedQuestions.current.add(index) }}
@@ -344,12 +348,12 @@ function QuestionFlow({ pending, t }: { pending: PendingQuestion } & Pick<Questi
                 {error === null ? null : 'key' in error ? t(error.key) : error.text}
               </div>
               <div className={css.footerActions}>
-                <Button variant="outline" disabled={busy !== null} onClick={skipQuestion}>
+                <Button variant="outline" disabled={busy !== null || locked} onClick={skipQuestion}>
                   {t('action.skip')}
                 </Button>
                 <Button
                   variant="primary"
-                  disabled={busy !== null || !answered(draft)} onClick={continueFlow}
+                  disabled={busy !== null || locked || !answered(draft)} onClick={continueFlow}
                 >
                   {busy === 'answer'
                     ? t('submitting')

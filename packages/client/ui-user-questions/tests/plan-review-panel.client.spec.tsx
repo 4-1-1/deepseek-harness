@@ -113,6 +113,18 @@ describe('planReviewOf', () => {
 })
 
 describe('PlanReviewPanel', () => {
+  it('keeps the plan visible while a remote block disables every decision', () => {
+    const { carrier, respond } = wait()
+    const remote = { blocked: { reason: '手机端正在控制此任务', lockInteractions: true } }
+    render(<QuestionComposer matched={carrier} interactions={[carrier]} {...kit} {...remote} />)
+
+    expect(screen.getByText('Ship the picker')).toBeTruthy()
+    expect((screen.getByRole('button', { name: '去聊天里说' }) as HTMLButtonElement).disabled).toBe(true)
+    expect((screen.getByRole('button', { name: '拒绝' }) as HTMLButtonElement).disabled).toBe(true)
+    expect((screen.getByRole('button', { name: '确认执行' }) as HTMLButtonElement).disabled).toBe(true)
+    expect(respond).not.toHaveBeenCalled()
+  })
+
   it('renders the plan under a review strip, with none of the quiz affordances', () => {
     const { carrier } = wait()
     render(<QuestionComposer matched={carrier} interactions={[carrier]} {...kit} />)

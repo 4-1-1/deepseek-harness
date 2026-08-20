@@ -20,7 +20,7 @@ import css from './PlanReviewPanel.module.css'
 
 /** The panel's own props: the question domain face, the narrowed review, and the locale seat. */
 export type PlanReviewPanelProps =
-  { pending: PendingQuestion; review: PlanReview } & Pick<QuestionComposerProps, 't'>
+  { pending: PendingQuestion; review: PlanReview; locked: boolean } & Pick<QuestionComposerProps, 't'>
 
 /**
  * Optional-prop spread for a decision button's tooltip: `title` is optional on
@@ -39,7 +39,7 @@ function tooltip(description: string | undefined): { title?: string } {
  * @param props - the question domain face, the narrowed plan review, and `t`.
  * @returns The plan-review takeover for this request.
  */
-export function PlanReviewPanel({ pending, review, t }: PlanReviewPanelProps) {
+export function PlanReviewPanel({ pending, review, t, locked }: PlanReviewPanelProps) {
   // One-shot latch shaped like the approval takeover's: the panel leaves only
   // when the host's resolved frame lands, so until then a second click must
   // not re-fire. A failed send (rejected receipt / transport) re-arms it and
@@ -74,21 +74,21 @@ export function PlanReviewPanel({ pending, review, t }: PlanReviewPanelProps) {
           <div className={css.actions}>
             <Button
               variant="ghost" className={css.discuss} icon={<IconEditOutline16 size={14} />}
-              disabled={busy} onClick={() => { settle(() => pending.cancel()) }}
+              disabled={busy || locked} onClick={() => { settle(() => pending.cancel()) }}
             >
               {t('plan.discuss')}
             </Button>
             {decline !== undefined && (
               <Button
                 variant="outline" {...tooltip(decline.description)}
-                disabled={busy} onClick={() => { decide(decline.label) }}
+                disabled={busy || locked} onClick={() => { decide(decline.label) }}
               >
                 {t('plan.decline')}
               </Button>
             )}
             <Button
               variant="primary" {...tooltip(review.approve.description)}
-              disabled={busy} onClick={() => { decide(review.approve.label) }}
+              disabled={busy || locked} onClick={() => { decide(review.approve.label) }}
             >
               {t('plan.approve')}
             </Button>
