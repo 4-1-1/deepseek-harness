@@ -46,6 +46,7 @@ import {
   flushLiveSessionLog,
   sessionLogExportDeps,
   sessionLogZipFilename,
+  saveSessionLogZip,
   streamSessionLogZip,
   type SessionLogExportReady,
   type SessionLogCompressionLevel,
@@ -93,6 +94,7 @@ import { imageLimitsProjectionSchema, sessionListMetadataProjectionSchema } from
 import { questionResponsePayloadSchema } from './api/questions.schema.ts'
 import type { ClientResponse, RpcError, RpcReceipt, RpcRequest, RpcResponse } from './api/rpc.ts'
 import { RpcId } from './api/rpc.ts'
+import { withApiMutationAdmission } from './mutation-admission.ts'
 import type {
   AskUserQuestionAnswer, AskUserQuestionItem, AskUserQuestionRequest,
 } from '@deepseek-ai/dsh-user-questions'
@@ -1963,7 +1965,7 @@ export function createApiProxy(ctx: Context, defaults: ApiProxyDefaults): ApiPro
     return ok(request, namespaceView(descriptor))
   }
 
-  return {
+  const api: ApiProxy = {
     sessions: {
       // Attached sessions summarize from memory; persisted-but-unattached (cold)
       // sessions merge in from the persistence store so history survives restarts.
@@ -2105,6 +2107,16 @@ export function createApiProxy(ctx: Context, defaults: ApiProxyDefaults): ApiPro
       },
 
       async create(request) {
+        const initialText = request.payload.initialText
+        if (initialText !== undefined && (initialText.length === 0
+          || Buffer.byteLength(initialText, 'utf8') > 64 * 1024
+          || initialText.startsWith('/'))) {
+          return err(request, {
+            code: 'bad-request',
+            message: 'initialText must be literal text up to 64 KiB',
+            details: { issues: [] },
+          })
+        }
         const sessionId = request.payload.sessionId ?? `session-${randomUUID()}` as SessionId
         let workspace: Workspace | undefined
         if (request.payload.workspaceId !== undefined) {
@@ -2176,6 +2188,27 @@ export function createApiProxy(ctx: Context, defaults: ApiProxyDefaults): ApiPro
         // allowed and the row `session.list` serves for the same session.
         const created = ctx.agents.get(sessionId)
         const createdPreset = created === undefined ? undefined : resolveSessionPreset(created.session)
+        if (initialText !== undefined) {
+          if (created === undefined) {
+            return err(request, {
+              code: 'internal',
+              message: 'new session is unavailable for its initial prompt',
+              details: {},
+            })
+          }
+          try {
+            created.followup(createUserMessage({
+              content: [{ type: 'text', text: initialText }],
+              source: { kind: 'user', rpcId: request.rpcId },
+            }))
+          } catch {
+            return err(request, {
+              code: 'internal',
+              message: 'new session rejected its initial prompt',
+              details: {},
+            })
+          }
+        }
         return ok(request, { sessionId, ...createdPreset === undefined ? {} : { agentPreset: createdPreset } })
       },
 
@@ -2901,6 +2934,74 @@ export function createApiProxy(ctx: Context, defaults: ApiProxyDefaults): ApiPro
           return err(request, {
             code: 'internal',
             message: `directory picker failed: ${error instanceof Error ? error.message : String(error)}`,
+            details: {},
+          })
+        }
+      },
+
+      async saveSessionLog(request, signal) {
+        const capability = ctx.directoryPicker.capability()
+        if (capability.kind !== 'native') {
+          return err(request, {
+            code: 'directory-picker-unavailable',
+            message: `host.saveSessionLog needs the native capability; the composed picker serves "${capability.kind}"`,
+            details: { capability: capability.kind },
+          })
+        }
+        let directory: string | null
+        try {
+          directory = await capability.pick(signal)
+        } catch (error: unknown) {
+          if (signal.aborted) {
+            return err(request, {
+              code: 'cancelled',
+              message: 'directory picker was aborted',
+              details: {},
+            })
+          }
+          return err(request, {
+            code: 'internal',
+            message: `directory picker failed: ${error instanceof Error ? error.message : String(error)}`,
+            details: {},
+          })
+        }
+        if (directory === null) return ok(request, { path: null })
+
+        const response = await api.downloads.sessionLog(request.payload, signal)
+        if (!response.ok) {
+          await response.body?.cancel().catch(() => {})
+          if (response.status === 404) {
+            return err(request, {
+              code: 'session-not-found',
+              message: `session "${request.payload.sessionId}" not found`,
+              details: { sessionId: request.payload.sessionId },
+            })
+          }
+          return err(request, {
+            code: 'internal',
+            message: `session log export could not be prepared (HTTP ${String(response.status)})`,
+            details: {},
+          })
+        }
+        try {
+          const path = await saveSessionLogZip(
+            response,
+            directory,
+            request.payload.sessionId,
+            signal,
+          )
+          return ok(request, { path })
+        } catch (error: unknown) {
+          if (signal.aborted) {
+            return err(request, {
+              code: 'cancelled',
+              message: 'session log export was aborted',
+              details: {},
+            })
+          }
+          return err(request, {
+            code: 'internal',
+            message: `session log export could not be saved: ${error instanceof Error ? error.message : String(error)}`,
             details: {},
           })
         }
@@ -3678,4 +3779,5 @@ export function createApiProxy(ctx: Context, defaults: ApiProxyDefaults): ApiPro
       return Promise.resolve({ accepted: true })
     },
   }
+  return withApiMutationAdmission(ctx, api)
 }

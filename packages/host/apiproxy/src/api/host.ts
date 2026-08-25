@@ -4,6 +4,7 @@
  */
 
 import type { RpcRequest, RpcResponse } from './rpc.ts'
+import type { SessionId } from '@deepseek-ai/dsh-session/types'
 
 /** One directory row of a listing: a child entry or a breadcrumb ancestor. */
 export interface DirectoryEntry {
@@ -58,6 +59,15 @@ export interface HostApi {
    */
   pickDirectory(
     request: RpcRequest<{}>,
+    signal: AbortSignal,
+  ): Promise<RpcResponse<{ path: string | null }>>
+
+  /**
+   * Open the native directory chooser and stream one Session-log ZIP into the
+   * selected directory. Cancellation is a successful no-op (`path: null`).
+   */
+  saveSessionLog(
+    request: RpcRequest<{ sessionId: SessionId; includeDescendants?: boolean }>,
     signal: AbortSignal,
   ): Promise<RpcResponse<{ path: string | null }>>
 

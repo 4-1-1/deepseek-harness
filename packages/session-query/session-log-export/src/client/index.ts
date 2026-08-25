@@ -1,6 +1,7 @@
 /** Browser plugin owning Session export download state and its shared modal. */
 
 import type { ClientContext, SessionId } from '@deepseek-ai/dsh-client-runtime/client'
+import type { ConnectionHandle } from '@deepseek-ai/dsh-client-connection/client'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-commands/client'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
@@ -23,14 +24,38 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
 
 export type { SessionLogDownloadEntry, SessionLogDownloadState } from './controller.ts'
 
-export const inject = ['slots', 'locale']
+export const inject = ['slots', 'locale', 'connection']
+
+/**
+ * Use the loopback Host's native chooser when available. An explicitly
+ * unavailable native picker preserves the ordinary browser download path.
+ */
+async function saveToSelectedDirectory(
+  connection: ConnectionHandle,
+  sessionId: SessionId,
+  signal: AbortSignal,
+): Promise<string | null | undefined> {
+  if (!connection.isLoopback) return undefined
+  const response = await connection.api.host.saveSessionLog(
+    { sessionId, includeDescendants: true },
+    signal,
+  )
+  if (response.result.ok) return response.result.value.path
+  if (response.result.error.code === 'directory-picker-unavailable') return undefined
+  throw new Error(response.result.error.message)
+}
 
 /**
  * Provide the download controller and mount its modal into the Session Header.
  * @param ctx - browser context carrying slots and locale services.
  */
 export function apply(ctx: ClientContext): void {
-  const controller = new SessionLogDownloadController()
+  const connection = ctx.get('connection') as ConnectionHandle
+  const controller = new SessionLogDownloadController(
+    undefined,
+    undefined,
+    (sessionId, signal) => saveToSelectedDirectory(connection, sessionId, signal),
+  )
   ctx.provide('sessionLogDownload', controller)
   ctx.effect(() => async () => { await controller.dispose() }, 'session-log-download: browser download lifecycle')
   ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'session-log-download: browser dictionaries')

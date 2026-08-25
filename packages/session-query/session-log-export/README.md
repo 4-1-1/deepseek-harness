@@ -2,20 +2,20 @@
 
 English | [中文](README.zh.md)
 
-Web Session-log download control over the host-streamed ZIP endpoint owned by `dsh-host-apiproxy`. The Host half registers `/export`; the browser half owns a 111×32 `Session log` action in the Session Header, one download controller, and one modal shared by that button and the slash command. ZIP generation, raw JSONL/zstd reads, descendants, attachments, backpressure, and HTTP error semantics remain owned by the [ApiProxy download implementation](../../host/apiproxy/README.md).
+Web Session-log download control over the host-streamed ZIP endpoint owned by `dsh-host-apiproxy`. The Host half registers `/export`; the browser half owns a 111×32 Session Header action localized as `Session log` or `会话日志`, one download controller, and one modal shared by that button and the slash command. ZIP generation, raw JSONL/zstd reads, descendants, attachments, backpressure, and HTTP error semantics remain owned by the [ApiProxy download implementation](../../host/apiproxy/README.md).
 
 ## Command contract
 
 | Input | Result |
 |---|---|
-| `/export` | Record a human-command lifecycle; the submitting browser receives the local execution acknowledgment and downloads `GET /api/session.export?sessionId=<id>&includeDescendants=true`. |
-| `/export <path>` | Return an error. Browser downloads choose their destination through the browser's ordinary download behavior. |
+| `/export` | Record a human-command lifecycle; the submitting local desktop opens the native directory chooser and streams the archive there. A non-loopback browser, or a Host without a native picker, falls back to `GET /api/session.export?sessionId=<id>&includeDescendants=true`. |
+| `/export <path>` | Return an error. The Host accepts only the directory selected through its native chooser, never a typed browser path. |
 
-The command is mounted only by the Web bundle. The local `command/executed` acknowledgment triggers the slash download only after a successful `/export` result in the browser that submitted it; other tabs still render the durable command row without repeating the browser side effect. The Header button calls the same controller directly. Both entry paths issue a `HEAD` preflight, then hand the GET URL to the browser download manager without buffering the ZIP in JavaScript; they share in-flight collapsing, cancellation of the preflight on plugin disposal, preparation-error handling, browser save behavior, and the same Modal.
+The command is mounted only by the Web bundle. The local `command/executed` acknowledgment triggers the slash export only after a successful `/export` result in the browser that submitted it; other tabs still render the durable command row without repeating the side effect. The Header button calls the same controller directly. On loopback, both entry paths call `host.saveSessionLog`: the Host opens its native directory chooser, creates a collision-free filename without replacing an existing archive, and pipes the ZIP stream directly to disk. Cancelling the chooser is a successful no-op. A non-loopback client or an explicitly unavailable native picker retains the prior `HEAD` preflight plus browser download-manager flow. JavaScript never buffers the ZIP in either path.
 
 The Host download endpoint flushes a live root Session before `readRaw`, so a slash-triggered ZIP includes the `command/run` and `command/done` pair whose acknowledgment started the download. Cold persisted Sessions require no flush.
 
-The modal reports preparation, download start, or failure. Closing it does not cancel an in-flight download and does not reopen it when that operation later settles. One Session admits one active download at a time; repeated gestures share that operation.
+The modal reports preparation, completion, or failure. A native save reports the selected absolute path; the browser fallback names the archive and directs users to the system Downloads folder. Closing it does not cancel an in-flight export and does not reopen it when that operation later settles. One Session admits one active export at a time; repeated gestures share that operation.
 
 ## Composition
 
@@ -45,5 +45,5 @@ None. The log-only command lifecycle and browser download do not change the deri
 ## Known Limitations and Deferred Work
 
 - The download endpoint requires a persistence backend with a per-Session raw artifact. The shipped JSONL backend supports plaintext and zstd artifacts; SQLite export is not included in this change.
-- This is a browser download, not a Host-path writer. The browser chooses the local destination; no Host path or native folder action is returned.
-- The preflight reports failures found before ZIP streaming starts. A descendant or attachment failure after the browser accepts the GET is reported by the browser download manager, not by the modal.
+- Native directory selection is available only to loopback clients with the native picker composition. Remote and browse-picker deployments use the browser download fallback.
+- The browser-fallback preflight reports failures found before ZIP streaming starts. A descendant or attachment failure after the browser accepts the GET is reported by the browser download manager, not by the modal; the native Host path reports streaming failures in the modal and removes partial files.

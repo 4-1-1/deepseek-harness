@@ -475,6 +475,7 @@ export function TrajectoryView({
         onRangeChange={handleTimelineRangeChange}
         onRecordSelect={handleTimelineRecordSelect}
         onRecordFocus={handleTimelineRecordFocus}
+        t={t}
       />
       <div className={css.ledger}>
         <TrajectoryTable

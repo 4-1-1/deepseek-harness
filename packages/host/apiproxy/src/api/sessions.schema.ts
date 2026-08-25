@@ -104,6 +104,10 @@ export const sessionCreateRequestSchema = z.object({
   cwd: z.string().optional(),
   sessionId: sessionIdSchema.optional(),
   agentPreset: z.string().optional(),
+  initialText: z.string().min(1).refine(
+    value => Buffer.byteLength(value, 'utf8') <= 64 * 1024 && !value.startsWith('/'),
+    { message: 'initialText must be at most 64 KiB and cannot start with slash' },
+  ).optional(),
 }).refine(
   payload => payload.workspaceId === undefined || payload.cwd === undefined,
   { message: 'session.create accepts workspaceId or cwd, not both' },

@@ -72,6 +72,22 @@ function answeredEnvelope(rpcId: string, answers: object[]) {
 }
 
 describe('QuestionComposer', () => {
+  it('keeps the question visible while a remote block disables response mutations only', () => {
+    const { carrier, respond } = wait()
+    const remote = { blocked: { reason: '手机端正在控制此任务', lockInteractions: true } }
+    render(<QuestionComposer matched={carrier} interactions={[carrier]} {...kit} {...remote} />)
+
+    expect(screen.getByText('选择候选人类型')).toBeTruthy()
+    expect((screen.getByRole('radio', { name: /工程落地型/ }) as HTMLButtonElement).disabled).toBe(true)
+    expect((screen.getByPlaceholderText('输入你的答案') as HTMLInputElement).disabled).toBe(true)
+    expect((screen.getByRole('button', { name: '跳过本题' }) as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.getAllByRole('button', { name: '下一题' }).map(button => (button as HTMLButtonElement).disabled))
+      .toEqual([false, true])
+    expect((screen.getByRole('button', { name: '放弃整组问题' }) as HTMLButtonElement).disabled).toBe(true)
+    expect((screen.getByRole('button', { name: '收起问题卡片' }) as HTMLButtonElement).disabled).toBe(false)
+    expect(respond).not.toHaveBeenCalled()
+  })
+
   it('collects single, custom, and multi-select answers before one batch submit', () => {
     const { carrier, respond } = wait()
     render(<QuestionComposer matched={carrier} interactions={[carrier]} {...kit} />)

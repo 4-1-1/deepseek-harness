@@ -4,6 +4,7 @@
 // owned draft, and the hero workspace picker (switching = retargetWorkspace).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render } from '@testing-library/react'
+import type { ReactNode } from 'react'
 import { bindSnapshotSelector } from '@deepseek-ai/dsh-client-web-react'
 import {
   createSnapshotStore, EMPTY_CHAT_SNAPSHOT, EMPTY_CONVERSATION_VIEWS,
@@ -138,12 +139,13 @@ function mount(
   /** Owner share handed to the two composer tool-row seats, per render. */
   const seatOwners: { key: string; owner: unknown }[] = []
   let pickerOwner: unknown
-  const renderSlot = ((key: string, owner: object, opts?: { only?: string }) => {
+  const renderSlot = ((key: string, owner: object, opts?: { only?: string; fallback?: ReactNode }) => {
     slotCalls.push(key)
     if (key === 'conversation.input.model' || key === 'conversation.input.plan') {
       seatOwners.push({ key, owner })
     }
     if (key === 'conversation.hero.workspace') { pickerOwner = owner; return null }
+    if (key === 'conversation.hero.brand') return opts?.fallback ?? null
     if (key === 'conversation.session.header') {
       return (
         <ConversationSessionHeader
@@ -259,8 +261,25 @@ function mount(
 
 describe('Hero chrome', () => {
   it('renders the English preview badge through the hero locale seat', () => {
-    const view = render(<HeroShell t={makeTranslate(en, commonEn)} />)
+    const view = render(<HeroShell
+      t={makeTranslate(en, commonEn)}
+      renderSlot={((_key: string, _owner: object, options?: { fallback?: ReactNode }) => (
+        options?.fallback
+      )) as never}
+    />)
     expect(view.getByText('Into the Unknown')).toBeTruthy()
+    expect(view.getByText('Preview')).toBeTruthy()
+  })
+
+  it('lets a product replace only the hero brand while retaining shell chrome', () => {
+    const view = render(<HeroShell
+      t={makeTranslate(en, commonEn)}
+      renderSlot={((_key: string, owner: object) => (
+        <span data-placement={(owner as { placement: string }).placement}>Acme Platform</span>
+      )) as never}
+    />)
+    expect(view.getByText('Acme Platform').getAttribute('data-placement')).toBe('conversation-hero')
+    expect(view.queryByText('Into the Unknown')).toBeNull()
     expect(view.getByText('Preview')).toBeTruthy()
   })
 })

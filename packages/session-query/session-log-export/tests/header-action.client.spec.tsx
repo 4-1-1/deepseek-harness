@@ -6,7 +6,7 @@ import type { SessionId } from '@deepseek-ai/dsh-client-runtime/client'
 import { SessionLogDownloadController } from '../src/client/controller.ts'
 import { SessionLogDownloadHeaderAction } from '../src/client/HeaderAction.tsx'
 import type { SessionLogDownloadDialogProps } from '../src/client/Dialog.tsx'
-import { en } from '../src/client/locales.ts'
+import { en, zh } from '../src/client/locales.ts'
 
 const SID = 'session-export-header' as SessionId
 
@@ -19,7 +19,7 @@ function bindSessionExport(controller: SessionLogDownloadController) {
   }
 }
 
-function bench() {
+function bench(dictionary: Record<string, string> = en) {
   const controller = new SessionLogDownloadController(async () => new Response('zip'), vi.fn())
   const request = vi.fn((sessionId: SessionId) => controller.download(sessionId))
   const dismiss = vi.fn((sessionId: SessionId) => { controller.dismiss(sessionId) })
@@ -29,7 +29,7 @@ function bench() {
     useSessionLogDownload,
     request,
     dismiss,
-    t: (key: keyof typeof en): string => en[key],
+    t: (key: keyof typeof en): string => dictionary[key] ?? key,
   } as unknown as SessionLogDownloadDialogProps
   const view = render(<SessionLogDownloadHeaderAction {...props} />)
   return { controller, request, view }
@@ -38,6 +38,11 @@ function bench() {
 afterEach(cleanup)
 
 describe('Session export Header action', () => {
+  it('renders the capsule in the active locale', () => {
+    const b = bench(zh)
+    expect(b.view.getByRole('button', { name: '会话日志' })).toBeTruthy()
+  })
+
   it('renders the 111×32 text capsule and downloads through the shared controller', async () => {
     const b = bench()
     const button = b.view.getByRole('button', { name: 'Session log' })

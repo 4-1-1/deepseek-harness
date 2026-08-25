@@ -777,7 +777,7 @@ export function InputBar({
                   type="button"
                   className={css.primary}
                   aria-label={t('input.stop')}
-                  disabled={stop === undefined}
+                  disabled={stop === undefined || blocked?.lockStop === true}
                   onMouseDown={keepFocus}
                   onClick={stop}
                 >
@@ -792,7 +792,9 @@ export function InputBar({
                 type="button"
                 className={css.primary}
                 aria-label={primaryLabel}
-                disabled={primaryStops ? stop === undefined : empty || disabled || machineBusy}
+                disabled={primaryStops
+                  ? stop === undefined || blocked?.lockStop === true
+                  : empty || disabled || machineBusy}
                 onMouseDown={keepFocus}
                 onClick={onPrimary}
               >

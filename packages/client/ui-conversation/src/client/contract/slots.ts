@@ -138,6 +138,11 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
      */
     'conversation.hero.workspace': { kind: 'single'; scope: 'root'; owner: EmptyWorkspaceOwnerProps }
     /**
+     * Product mark and name in the blank-session hero. The conversation shell
+     * retains the preview badge and composer layout.
+     */
+    'conversation.hero.brand': { kind: 'single'; scope: 'root'; owner: ConversationHeroBrandOwnerProps }
+    /**
      * The agent-preset chip beside the workspace picker on the new-session
      * screen. Root scope: no session exists yet, so the choice is staged for
      * the next one rather than applied to a current one.
@@ -238,6 +243,14 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
     useInput: MaybeSnapshotSelectorHook<InputState>
     inputActions: InputActions | undefined
   }
+}
+
+/** Owner share for the product brand rendered in the blank-session hero. */
+export interface ConversationHeroBrandOwnerProps {
+  /** Hero placement, distinct from sidebar brand registrations. */
+  placement: 'conversation-hero'
+  /** Maximum logo height in CSS pixels. */
+  size: number
 }
 
 /** Owner share of the hero agent-preset chip: the shell supplies nothing. */
@@ -466,7 +479,7 @@ export interface ComposerBarOwnerProps {
    * clears by choosing a model, so locking that seat too would leave the
    * composer telling them to do the one thing it prevents.
    */
-  blocked?: { readonly reason: string }
+  blocked?: ComposerBlock
   /**
    * Inert no-workspace state: the bar locks message actions while preserving
    * its normal DOM so the Workspace pick transitions in place.
@@ -559,6 +572,8 @@ export interface ComposerChainProps {
   interactions: readonly PendingInteraction[]
   /** Current conversation facts for feature-owned takeover selectors. */
   session: ConversationSnapshot | undefined
+  /** Optional product lock; takeover panels stay visible and disable only response mutations. */
+  blocked?: ComposerBlock
 }
 
 /**
@@ -573,6 +588,7 @@ export type ConversationSlotProps =
     | 'conversation.input.overlay'
     | 'conversation.input.dock' | 'conversation.composer.dock'
     | 'conversation.input.left' | 'conversation.input.right'
+    | 'conversation.hero.brand'
     | 'conversation.hero.workspace'
     | 'conversation.hero.agentPreset'
   >

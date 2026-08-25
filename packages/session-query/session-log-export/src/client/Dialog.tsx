@@ -1,7 +1,7 @@
 import type { ObservableSnapshot, SessionId } from '@deepseek-ai/dsh-client-runtime/client'
 import { Button, Modal } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
-import type { SessionLogDownloadState } from './controller.ts'
+import { sessionLogZipFilename, type SessionLogDownloadState } from './controller.ts'
 import { NS } from './locales.ts'
 
 /** Browser operations and state injected into the Session Header contribution. */
@@ -31,10 +31,16 @@ export function SessionLogDownloadDialog({
   const error = status === 'error' ? entry?.error || t('dialog.commandFailed') : null
   const title = status === 'downloading'
     ? t('dialog.preparingTitle')
-    : status === 'success' ? t('dialog.successTitle') : t('dialog.errorTitle')
+    : status === 'success'
+      ? t(entry?.savedPath === undefined ? 'dialog.successTitle' : 'dialog.savedTitle')
+      : t('dialog.errorTitle')
   const description = status === 'downloading'
     ? t('dialog.preparingDescription')
-    : status === 'success' ? t('dialog.successDescription') : error ?? t('dialog.commandFailed')
+    : status === 'success'
+      ? entry?.savedPath === undefined
+        ? t('dialog.successDescription', { filename: sessionLogZipFilename(sessionId) })
+        : t('dialog.savedDescription', { path: entry.savedPath })
+      : error ?? t('dialog.commandFailed')
 
   return (
     <Modal

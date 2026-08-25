@@ -1,0 +1,6 @@
+# Bilingual-pair consistency record (docs/i18n/README.md): the git blob hash of each
+# side as of the last confirmed-consistent state. Both languages carry equal authority;
+# after editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/feature/2026-08-20-composer-mutation-locks.md
+2026-08-20-composer-mutation-locks.md: bf339e09c7ccd28fe605bd95507004b9511800fb
+2026-08-20-composer-mutation-locks.zh.md: 28508111c7999d034f319c6df1a169e37b89bcc3

@@ -267,7 +267,8 @@ export async function watchUserPatches(
 /**
  * Load an optional patch-list file: a top-level YAML array of loader patch
  * entries (`@deepseek-ai/cordis-plugin-include`'s `PatchOptions`): id-targeted config
- * overrides and `insert` lists, with `!!js` expressions allowed. A missing
+ * overrides, identity-checked full-entry replacements, and `insert` lists,
+ * with `!!js` expressions allowed. A missing
  * file means "no layer"; an unreadable, unparsable, or non-array file throws —
  * a present patch file that cannot apply is a misconfiguration and must fail
  * loud at boot, never be silently skipped.
@@ -306,11 +307,13 @@ export function loadOverlayPatches(binName: string, file: string): PatchOptions[
 }
 /**
  * Parse one loader patch list: a top-level YAML array of
- * `@deepseek-ai/cordis-plugin-include` `PatchOptions` (id-targeted config overrides and
- * `insert` lists, `!!js` expressions allowed). Every invalid field or value throws,
+ * `@deepseek-ai/cordis-plugin-include` `PatchOptions` (id-targeted config overrides,
+ * identity-checked full-entry replacements, and `insert` lists, `!!js`
+ * expressions allowed). Every invalid field or value throws,
  * because a patch file that cannot be applied at all is a misconfiguration; a
- * single patch whose target row is absent stays a per-entry Loader warning, so
- * one overlay shared across surfaces does not have to match every tree.
+ * ordinary override whose target row is absent stays a per-entry Loader
+ * warning, so one overlay shared across surfaces does not have to match every
+ * tree; an identity-checked replacement with no exact target throws.
  * @param binName - the diagnostic prefix on the thrown error.
  * @param file - the source path, quoted in errors.
  * @param content - the file's text.
@@ -364,8 +367,9 @@ export interface ConfigDumpLayer {
  * row across snapshots, and a layer whose addition changes the row (config
  * replacement, disable, group insert) is listed as having patched it.
  *
- * A patch that matches no row is reported through `warn` with its layer
- * label, mirroring the Loader's boot-time warning. Earlier layers' patches
+ * An ordinary override that matches no row is reported through `warn` with its
+ * layer label, mirroring the Loader's boot-time warning. Identity-checked
+ * replacements with no exact target throw. Earlier layers' patches
  * see an identical preceding state in every snapshot that includes them, so
  * each snapshot's warning list extends the previous one and the new tail
  * belongs to the added layer.

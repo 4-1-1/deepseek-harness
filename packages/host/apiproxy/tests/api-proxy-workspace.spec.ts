@@ -39,7 +39,7 @@ async function nextHostFrame(
   return next.value
 }
 
-function stubAgent(session: Session): Agent {
+function stubAgent(session: Session, followups: unknown[]): Agent {
   return {
     id: session.id,
     options: {},
@@ -48,7 +48,7 @@ function stubAgent(session: Session): Agent {
     status: 'idle',
     ctx: new Context(),
     send: () => {},
-    followup: () => {},
+    followup: (message) => { followups.push(message) },
     steer: () => ({ outcome: Promise.resolve({ status: 'rejected' as const }) }),
     inject: () => {},
     cancel() {},
@@ -66,6 +66,7 @@ async function harness(
     canOpenPath?: () => boolean
   } = {},
 ) {
+  const followups: unknown[] = []
   const ctx = new Context()
   await ctx.plugin(SessionStore)
   await ctx.plugin(AgentRegistry)
@@ -84,7 +85,7 @@ async function harness(
         options.sessionId,
         options.meta === undefined ? {} : { meta: options.meta },
       )
-      const agent = stubAgent(session)
+      const agent = stubAgent(session, followups)
       const unregister = ctx.agents.register(agent)
       return {
         agent,
@@ -108,7 +109,7 @@ async function harness(
     ...extras.openPath === undefined ? {} : { openPath: extras.openPath },
     ...extras.canOpenPath === undefined ? {} : { canOpenPath: extras.canOpenPath },
   })
-  return { api, ctx, storageDomain, root }
+  return { api, ctx, followups, storageDomain, root }
 }
 
 /** Stage one directory under the harness root for path adoption. */
@@ -364,6 +365,71 @@ describe('workspace.insertBefore', () => {
 })
 
 describe('session creation and Workspace membership', () => {
+  it('rejects invalid initial text before creating a session or publishing a message', async () => {
+    const { api, ctx, followups, root } = await harness()
+    const workspace = expectOk(await api.workspace.create(request({ path: stageDir(root, 'invalid-initial') }))).workspace
+
+    const rejected = await api.sessions.create(request({
+      workspaceId: workspace.workspaceId,
+      initialText: '/compact',
+    }))
+
+    expect(rejected.result).toEqual({
+      ok: false,
+      error: {
+        code: 'bad-request',
+        message: 'initialText must be literal text up to 64 KiB',
+        details: { issues: [] },
+      },
+    })
+    expect(ctx.agents.list()).toHaveLength(0)
+    expect(followups).toHaveLength(0)
+  })
+
+  it('folds an initial-message delivery failure into the closed RPC error vocabulary', async () => {
+    const { api, ctx, followups, root } = await harness()
+    const workspace = expectOk(await api.workspace.create(request({ path: stageDir(root, 'rejected-initial') }))).workspace
+    const sessionId = SessionId('session-rejected-initial')
+    const session = ctx.sessions.create(sessionId, { meta: { cwd: workspace.path } })
+    const agent = stubAgent(session, followups)
+    const followup = vi.spyOn(agent, 'followup')
+      .mockImplementation(() => { throw new Error('simulated rejection') })
+    ctx.agents.register(agent)
+
+    const rejected = await api.sessions.create(request({
+      workspaceId: workspace.workspaceId,
+      sessionId,
+      initialText: 'first remote message',
+    }))
+
+    expect(rejected.result).toEqual({
+      ok: false,
+      error: {
+        code: 'internal',
+        message: 'new session rejected its initial prompt',
+        details: {},
+      },
+    })
+    expect(followup).toHaveBeenCalledTimes(1)
+    expect(followups).toHaveLength(0)
+  })
+
+  it('creates one native session with one literal initial user message under the same mutation', async () => {
+    const { api, followups, root } = await harness()
+    const workspace = expectOk(await api.workspace.create(request({ path: stageDir(root, 'initial') }))).workspace
+
+    const created = expectOk(await api.sessions.create(request({
+      workspaceId: workspace.workspaceId,
+      initialText: 'first remote message',
+    })))
+    expect(created.sessionId).toMatch(/^session-/)
+    expect(followups).toHaveLength(1)
+    expect(followups[0]).toMatchObject({
+      source: { kind: 'user' },
+      content: [{ type: 'text', text: 'first remote message' }],
+    })
+  })
+
   it('attaches a preallocated idempotent session while cwd-only sessions stay ungrouped', async () => {
     const { api, ctx, root } = await harness()
     const workspace = expectOk(await api.workspace.create(request({ path: stageDir(root, 'project') }))).workspace

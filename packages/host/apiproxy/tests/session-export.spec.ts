@@ -6,6 +6,9 @@
  */
 
 import { randomBytes } from 'node:crypto'
+import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
 import { describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { unzipSync, strFromU8 } from 'fflate'
@@ -15,8 +18,14 @@ import type { SessionHeader, SessionId } from '@deepseek-ai/dsh-session'
 import type { SessionLineageNode } from '@deepseek-ai/dsh-session-query'
 import type { SessionRawArtifact } from '@deepseek-ai/dsh-session-persistence'
 import ApiProxyService, { createApiProxy, toFetchHandler } from '@deepseek-ai/dsh-host-apiproxy'
+import { RpcId, type RpcRequest } from '@deepseek-ai/dsh-host-apiproxy/api'
+import { saveSessionLogZip } from '../src/session-export.ts'
 
 const sid = (id: string): SessionId => id as SessionId
+
+function request<P>(payload: P): RpcRequest<P> {
+  return { rpcId: RpcId('session-export-test'), payload }
+}
 
 function header(id: string, parentSession?: SessionId): SessionHeader {
   return {
@@ -74,6 +83,7 @@ async function buildApi(
       descendants: readonly SessionLineageNode[]
     }>
     compressionLevel?: 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9
+    pickDirectory?: (signal: AbortSignal) => Promise<string | null>
   } = {},
 ) {
   const ctx = new Context()
@@ -112,6 +122,11 @@ async function buildApi(
     } as never)
   }
   if (services.sessions !== undefined) ctx.provide('sessions', services.sessions as never)
+  if (services.pickDirectory !== undefined) {
+    ctx.provide('directoryPicker', {
+      capability: () => ({ kind: 'native', pick: services.pickDirectory }),
+    } as never)
+  }
   return createApiProxy(ctx, {
     defaultModelSelection: () => ({ provider: 'p', model: 'm' }),
     cwd: '/tmp',
@@ -154,6 +169,74 @@ describe('cold blank probe config', () => {
 })
 
 describe('session.export download endpoint', () => {
+  it('lets the Host choose a directory and stream the ZIP to a collision-free path', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'dsh-session-export-'))
+    try {
+      const original = join(directory, 'dsh-session-session-root.zip')
+      await writeFile(original, 'keep me')
+      const pickDirectory = vi.fn(async () => directory)
+      const api = await buildApi(
+        { 'session-root': artifact('session-root') },
+        [],
+        { pickDirectory },
+      )
+
+      const response = await api.host.saveSessionLog(
+        request({ sessionId: sid('session-root'), includeDescendants: true }),
+        new AbortController().signal,
+      )
+
+      expect(response.result).toEqual({
+        ok: true,
+        value: { path: join(directory, 'dsh-session-session-root (1).zip') },
+      })
+      expect(pickDirectory).toHaveBeenCalledOnce()
+      expect(await readFile(original, 'utf8')).toBe('keep me')
+      const saved = await readFile(join(directory, 'dsh-session-session-root (1).zip'))
+      expect(strFromU8(unzipSync(saved)['session.jsonl'] as Uint8Array))
+        .toBe(artifact('session-root').content)
+    } finally {
+      await rm(directory, { recursive: true, force: true })
+    }
+  })
+
+  it('treats cancelling the Host directory chooser as a successful no-op', async () => {
+    const api = await buildApi(
+      { 'session-root': artifact('session-root') },
+      [],
+      { pickDirectory: async () => null },
+    )
+
+    const response = await api.host.saveSessionLog(
+      request({ sessionId: sid('session-root'), includeDescendants: true }),
+      new AbortController().signal,
+    )
+
+    expect(response.result).toEqual({ ok: true, value: { path: null } })
+  })
+
+  it('removes a partial archive when native streaming fails', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'dsh-session-export-failure-'))
+    try {
+      const response = new Response(new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new Uint8Array([1, 2, 3]))
+          controller.error(new Error('stream failed'))
+        },
+      }))
+
+      await expect(saveSessionLogZip(
+        response,
+        directory,
+        sid('session-root'),
+        new AbortController().signal,
+      )).rejects.toThrow('stream failed')
+      expect(await readdir(directory)).toEqual([])
+    } finally {
+      await rm(directory, { recursive: true, force: true })
+    }
+  })
+
   it('streams a ZIP with the root artifact verbatim under its original filename', async () => {
     const api = await buildApi({ 'session-root': artifact('session-root') })
     const response = await toFetchHandler(api).fetch(

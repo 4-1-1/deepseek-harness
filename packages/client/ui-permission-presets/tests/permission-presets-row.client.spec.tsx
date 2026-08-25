@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { bindSnapshotSelector } from '@deepseek-ai/dsh-client-web-react'
 import type { SettingsNamespaceView } from '@deepseek-ai/dsh-api-remotes/client'
 import { PermissionRow, type PermissionRowProps } from '../src/client/PermissionRow.tsx'
-import { en } from '../src/client/locales.ts'
+import { en, zh } from '../src/client/locales.ts'
 import { PermissionPresetSettingsController } from '../src/client/settings-store.ts'
 
 afterEach(cleanup)
@@ -36,14 +36,16 @@ function ok<T>(value: T) {
   return { rpcId: 'test', result: { ok: true as const, value } }
 }
 
-const dictionary: Record<string, string> = en
-const t: PermissionRowProps['t'] = key => dictionary[key] ?? key
 const runtime = {
   useSessions: (() => { throw new Error('unused') }) as never,
   useWorkspaces: (() => { throw new Error('unused') }) as never,
 }
 
-function mount(controller: PermissionPresetSettingsController) {
+function mount(
+  controller: PermissionPresetSettingsController,
+  dictionary: Record<string, string> = en,
+) {
+  const t: PermissionRowProps['t'] = key => dictionary[key] ?? key
   return render(
     <PermissionRow
       {...runtime}
@@ -56,6 +58,21 @@ function mount(controller: PermissionPresetSettingsController) {
 }
 
 describe('PermissionRow', () => {
+  it('localizes shipped preset labels and the risk confirmation', async () => {
+    const controller = new PermissionPresetSettingsController({
+      settings: {
+        describe: () => Promise.resolve(ok({ writable: true, hasDocument: false, namespaces: [view('read-only')] })),
+        mutate: vi.fn(),
+      } as never,
+    })
+    mount(controller, zh)
+    const button = await screen.findByRole('button', { name: '只读' })
+    fireEvent.click(button)
+    expect(screen.getByRole('menuitem', { name: '工作区写入' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('menuitem', { name: '完全访问' }))
+    expect(screen.getByRole('dialog', { name: '确认启用完全访问？' })).toBeTruthy()
+  })
+
   it('loads the descriptor, opens the menu, and selects a new default', async () => {
     const mutate = vi.fn(() => Promise.resolve(ok(view('workspace-write', 1))))
     const controller = new PermissionPresetSettingsController({

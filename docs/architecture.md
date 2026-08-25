@@ -24,7 +24,7 @@ Each declares itself in its own `package.json` under a `dsh` field: `dsh.profile
 
 [`dsh-base`](../packages/bundle/base/README.md) is the first layer of every profile: model adapters, tools, persistence, sandbox and approval policy, settings, credentials, telemetry. [`dsh-web-app`](../packages/bundle/web-app/README.md) adds the browser application; [`dsh-headless`](../packages/bundle/headless/README.md) adds a one-shot runner with no server at all.
 
-Layers apply to an empty entry list in this order: each bundle in the profile's listed order, then the profile's `cordis.patch.yml`, then the home-level one, then any `--patch` overlay. A patch targets a row by id and replaces its whole config, or inserts new rows.
+Layers apply to an empty entry list in this order: each bundle in the profile's listed order, then the profile's `cordis.patch.yml`, then the home-level one, then any `--patch` overlay. A patch targets a row by id and replaces its whole config, inserts new rows, or replaces one complete row while preserving its id. Complete replacement requires the old plugin `name` as an identity check and fails when the row is absent or another layer already replaced it.
 
 To see the tree your machine actually boots:
 
@@ -32,7 +32,18 @@ To see the tree your machine actually boots:
 dsh --profile web --dump-config
 ```
 
-Any row it prints can be replaced by a patch of your own.
+Any row it prints can be replaced by a patch of your own. For example:
+
+```yaml
+- id: agent-loop
+  name: '@deepseek-ai/dsh-agent-loop'
+  replace:
+    name: '@ezone/dsh-agent-opencode'
+    config:
+      runtime: opencode
+```
+
+The `replace` mapping is the complete new row except for `id`; uninstalling its bundle removes the layer and restores the row below it.
 
 Composition mechanics are in [app-boot](../packages/boot/app-boot/README.md#profiles); config fields are in the generated [config catalog](config-catalog.md).
 

@@ -20,6 +20,10 @@
  */
 
 import { Zip, ZipDeflate } from 'fflate'
+import { open, rm } from 'node:fs/promises'
+import { join } from 'node:path'
+import { Readable } from 'node:stream'
+import { pipeline } from 'node:stream/promises'
 import type { Context } from '@deepseek-ai/cordis'
 import type { AttachmentStore, ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import type { SessionLineageNode, SessionQueryEngine } from '@deepseek-ai/dsh-session-query'
@@ -198,6 +202,70 @@ function safeSessionIdSegment(id: string): string {
  */
 export function sessionLogZipFilename(sessionId: string): string {
   return `dsh-session-${safeSessionIdSegment(sessionId)}.zip`
+}
+
+/** Maximum collision suffix searched before refusing an implausibly crowded directory. */
+const SESSION_LOG_FILENAME_ATTEMPTS = 10_000
+
+function collisionFilename(filename: string, attempt: number): string {
+  if (attempt === 0) return filename
+  return filename.endsWith('.zip')
+    ? `${filename.slice(0, -4)} (${String(attempt)}).zip`
+    : `${filename} (${String(attempt)})`
+}
+
+function errorCode(error: unknown): string | undefined {
+  return typeof error === 'object' && error !== null && 'code' in error
+    ? String((error as { code?: unknown }).code)
+    : undefined
+}
+
+/**
+ * Stream one prepared Session ZIP response into a collision-free file inside
+ * a directory selected by the native Host chooser. The exclusive create keeps
+ * an existing export intact; a failed or cancelled stream removes its partial
+ * file before returning.
+ * @param response - prepared successful Session ZIP response.
+ * @param directory - absolute directory returned by the native picker.
+ * @param sessionId - root Session naming the archive.
+ * @param signal - caller lifetime, forwarded to the stream pipeline.
+ * @returns the absolute saved archive path.
+ */
+export async function saveSessionLogZip(
+  response: Response,
+  directory: string,
+  sessionId: SessionId,
+  signal: AbortSignal,
+): Promise<string> {
+  if (!response.ok || response.body === null) {
+    throw new Error(`session log ZIP is not writable (HTTP ${String(response.status)})`)
+  }
+  const filename = sessionLogZipFilename(sessionId)
+  for (let attempt = 0; attempt < SESSION_LOG_FILENAME_ATTEMPTS; attempt += 1) {
+    const path = join(directory, collisionFilename(filename, attempt))
+    let handle
+    try {
+      handle = await open(path, 'wx')
+    } catch (error: unknown) {
+      if (errorCode(error) === 'EEXIST') continue
+      throw error
+    }
+    let complete = false
+    try {
+      const source = Readable.fromWeb(
+        response.body as unknown as import('node:stream/web').ReadableStream<Uint8Array>,
+      )
+      await pipeline(source, handle.createWriteStream(), { signal })
+      complete = true
+      return path
+    } finally {
+      if (!complete) {
+        await handle.close().catch(() => {})
+        await rm(path, { force: true }).catch(() => {})
+      }
+    }
+  }
+  throw new Error(`session log export filename is unavailable after ${String(SESSION_LOG_FILENAME_ATTEMPTS)} attempts`)
 }
 
 /**

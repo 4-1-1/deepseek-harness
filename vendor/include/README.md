@@ -41,3 +41,17 @@ Example `cordis.yml`:
 | `enableLogs` | Enables loader apply, reload, and unload logs. |
 
 Patches can insert entries or override fields on entries with a matching `id`.
+An identity-checked full replacement keeps the id while replacing every other
+field:
+
+```yaml
+- id: agent-loop
+  name: old-agent-loop
+  replace:
+    name: new-agent-loop
+    config: {}
+```
+
+Replacement requires the current `name` shown above and fails when the target
+is absent or has already been replaced. Removing the patch restores the source
+entry on the next application.
